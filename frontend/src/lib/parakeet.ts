@@ -59,12 +59,6 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
     recommended: true,
     tier: 'fastest'
   },
-  'parakeet-tdt-0.6b-v2-int8': {
-    friendlyName: 'Compact',
-    icon: '📦',
-    tagline: 'Real time • Smaller size',
-    tier: 'balanced'
-  },
   'parakeet-tdt-0.6b-v3-fp32': {
     friendlyName: 'Precise',
     icon: '🎯',
@@ -74,7 +68,7 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
 };
 
 // Model configuration for Parakeet models (matching Rust implementation)
-// Supported models: parakeet-tdt-0.6b in v2 and v3 variants
+// Supported models: parakeet-tdt-0.6b v3 variants (v2 removed: superseded by v3)
 // Source: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> = {
   'parakeet-tdt-0.6b-v3-int8': {
@@ -82,13 +76,6 @@ export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> 
     size_mb: 670, // Actual download: 652MB encoder + 18.2MB decoder + 0.2MB extras
     accuracy: 'High',
     speed: 'Ultra Fast',
-    quantization: 'Int8'
-  },
-  'parakeet-tdt-0.6b-v2-int8': {
-    description: '25x real-time, smaller size with good accuracy',
-    size_mb: 661, // Actual download: 652MB encoder + 9MB decoder + 0.15MB extras
-    accuracy: 'High',
-    speed: 'Very Fast',
     quantization: 'Int8'
   },
   'parakeet-tdt-0.6b-v3-fp32': {

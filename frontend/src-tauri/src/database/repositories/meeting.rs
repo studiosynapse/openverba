@@ -92,6 +92,7 @@ impl MeetingsRepository {
                     audio_start_time: t.audio_start_time,
                     audio_end_time: t.audio_end_time,
                     duration: t.duration,
+                    speaker: t.speaker,
                 })
                 .collect::<Vec<_>>();
 
@@ -150,7 +151,7 @@ impl MeetingsRepository {
         .await?;
 
         // Get paginated transcripts ordered by audio_start_time
-        let transcripts = sqlx::query_as::<_, Transcript>(
+        let mut transcripts = sqlx::query_as::<_, Transcript>(
             "SELECT * FROM transcripts
              WHERE meeting_id = ?
              ORDER BY audio_start_time ASC
@@ -161,6 +162,25 @@ impl MeetingsRepository {
         .bind(offset)
         .fetch_all(pool)
         .await?;
+
+        // Round 17: resolve diarization speaker keys to user display names.
+        // Segments in DB keep the raw speaker_XX key; this overlay is the
+        // single read path for UI, summary generation and copy/export.
+        // A missing map table (pre-migration DB) degrades to raw keys.
+        match crate::database::repositories::transcript::TranscriptsRepository::speaker_name_map(
+            pool, meeting_id,
+        )
+        .await
+        {
+            Ok(map) => {
+                crate::database::repositories::transcript::TranscriptsRepository::apply_speaker_names(
+                    &mut transcripts, &map,
+                );
+            }
+            Err(e) => {
+                log::warn!("speaker name overlay unavailable for {}: {}", meeting_id, e);
+            }
+        }
 
         Ok((transcripts, total.0))
     }

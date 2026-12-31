@@ -1,285 +1,128 @@
-<div align="center" style="border-bottom: none">
-    <h1>
-        <img src="docs/Meetily-6.png" style="border-radius: 10px;" />
-        <br>
-        Privacy-First AI Meeting Assistant
-    </h1>
-    <h3>
-    <br>
-    Open Core • Privacy-First • Enterprise-Ready
-    </h3>
-    <a href="https://trendshift.io/repositories/21958" target="_blank"><img src="https://trendshift.io/api/badge/repositories/21958" alt="Zackriya-Solutions%2Fmeetily | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-    <a href="https://trendshift.io/repositories/21958?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-21958" target="_blank" rel="noopener noreferrer"><a href="https://trendshift.io/repositories/21958?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-21958" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/21958/weekly?language=Rust" alt="Zackriya-Solutions%2Fmeetily | Trendshift" width="250" height="55"/></a><br>
-    <br>
-    <a href="https://github.com/Zackriya-Solutions/meetily/releases/"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
-    <a href="https://github.com/Zackriya-Solutions/meetily/releases"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/Zackriya-Solutions/meetily?style=flat">
-</a>
- <a href="https://github.com/Zackriya-Solutions/meetily/releases"> <img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/Zackriya-Solutions/meetily/total?style=plastic"> </a>
-    <a href="https://github.com/Zackriya-Solutions/meetily/releases"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License"></a>
-    <a href="https://github.com/Zackriya-Solutions/meetily/releases"><img src="https://img.shields.io/badge/Supported_OS-macOS,_Windows,_Linux-white" alt="Supported OS"></a>
-    <a href="https://github.com/Zackriya-Solutions/meetily/releases"><img alt="GitHub Tag" src="https://img.shields.io/github/v/tag/Zackriya-Solutions/meetily?include_prereleases&color=yellow">
-</a>
-    <br>
-    <p align="center">
-    Get latest <a href="https://www.zackriya.com/meetily-subscribe/"><b>Product updates</b></a> <br><br>
-    <a href="https://meetily.ai"><b>Website</b></a> •
-    <a href="https://www.linkedin.com/company/106363062/"><b>LinkedIn</b></a> •
-    <a href="https://discord.gg/crRymMQBFH"><b>Meetily Discord</b></a> •
-    <a href="https://discord.com/invite/vCFJvN4BwJ"><b>Privacy-First AI</b></a> •
-    <a href="https://www.reddit.com/r/meetily/"><b>Reddit</b></a>
-</p>
-    <p align="center">
-
-A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings entirely on your infrastructure. Built by expert AI engineers passionate about data sovereignty and open source solutions. Perfect for enterprises that need advanced meeting intelligence without compromising on privacy, compliance, or control.
-
-</p>
-
-<p align="center">
-    <img src="docs/meetily_demo.gif" width="650" alt="Meetily Demo" />
-    <br>
-    <a href="https://youtu.be/6FnhSC_eSz8">View full Demo Video</a>
-</p>
-
+<div align="center">
+  <img src="frontend/src-tauri/icons/icon_128x128.png" width="96" height="96" alt="OpenVerba logo" />
+  <h1>OpenVerba</h1>
+  <h3>Verba volant, scripta manent</h3>
+  <p><strong>Privacy-first AI meeting assistant.</strong> Record, transcribe and summarize meetings entirely on your device.</p>
+  <p>
+    <a href="https://openverba.dev"><b>Website</b></a> ·
+    <a href="https://github.com/studiosynapse/openverba"><b>GitHub</b></a> ·
+    <a href="mailto:contacts@openverba.dev"><b>contacts@openverba.dev</b></a>
+  </p>
+  <p>
+    <a href="LICENSE.md"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
+    <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
+    <img alt="Built with Tauri" src="https://img.shields.io/badge/built%20with-Tauri%20v2-24C8DB.svg" />
+  </p>
 </div>
 
+OpenVerba is a free, open-source desktop app for recording meetings, transcribing them locally and generating AI summaries with local models (or a provider you choose). It is a fork of [Meetily](https://github.com/Zackriya-Solutions/meetily) by Zackriya Solutions, used under the MIT License, with a rebrand and a set of new features focused on local speech recognition and offline speaker diarization.
+
+Your recordings, transcripts and meeting data stay on your device. OpenVerba ships with **no analytics and no telemetry**.
+
 ---
-
-> **Meetily PRO Upgrade Offer** - Meetily PRO is available for users who need speaker identification, API, MCP and other integrations, advanced exports, custom summary workflows, and team-ready features. Use coupon code **LAUNCH20** for **20% off** until the next Meetily Community Edition release. Pro adds speaker identification (who said what), custom summary templates, PDF/DOCX export, and MCP, CLI and webhook integrations. [Explore Meetily PRO →](https://meetily.ai/pro/)
-
----
-
-<details>
-<summary>Table of Contents</summary>
-
-- [Introduction](#introduction)
-- [Why Meetily?](#why-meetily)
-- [Features](#features)
-- [Installation](#installation)
-- [Key Features in Action](#key-features-in-action)
-- [System Architecture](#system-architecture)
-- [For Developers](#for-developers)
-- [Meetily PRO](#meetily-pro)
-- [Contributing](#contributing)
-- [License](#license)
-
-</details>
-
-## Introduction
-
-Meetily is a privacy-first AI meeting assistant that runs entirely on your local machine. It captures your meetings, transcribes them in real-time, and generates summaries with a local model by default. Audio and transcription never leave your device. If you choose a cloud AI provider for summaries, only the transcript text is sent to it. This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.
-
-## Why Meetily?
-
-While there are many meeting transcription tools available, this solution stands out by offering:
-
-- **Privacy First:** All processing happens locally on your device.
-- **Cost-Effective:** Uses open-source AI models instead of expensive APIs.
-- **Flexible:** Works offline and supports multiple meeting platforms.
-- **Customizable:** Self-host and modify for your specific needs.
-
-<details>
-
-Note: Official builds are only on meetily.ai and github.com/Zackriya-Solutions/meetily/releases.
-    
-<summary>The Privacy Problem</summary>
-
-Meeting AI tools create significant privacy and compliance risks across all sectors:
-
-- **$4.4M average cost per data breach** (IBM 2024)
-- **€5.88 billion in GDPR fines** issued by 2025
-- **400+ unlawful recording cases** filed in California this year
-
-Whether you're a defense consultant, enterprise executive, legal professional, or healthcare provider, your sensitive discussions shouldn't live on servers you don't control. Cloud meeting tools promise convenience but deliver privacy nightmares with unclear data storage practices and potential unauthorized access.
-
-**Meetily solves this:** Complete data sovereignty on your infrastructure, zero vendor lock-in, and full control over your sensitive conversations.
-
-</details>
 
 ## Features
 
-- **Local First:** All processing is done on your machine. No data ever leaves your computer.
-- **Real-time Transcription:** Get a live transcript of your meeting as it happens.
-- **AI-Powered Summaries:** Generate summaries of your meetings using powerful language models.
-- **Multi-Platform:** Installers for Windows, macOS (Apple Silicon) and Linux, plus source builds.
-- **Open Source:** Meetily is open source and free to use.
-- **Flexible AI Provider Support:** Choose from Ollama (local), Claude, Groq, OpenRouter, or use your own OpenAI-compatible endpoint.
+### Recording and transcription
 
-## Installation
+- **Meeting capture** — microphone and system audio, live transcription while recording.
+- **Multiple local speech-recognition engines** (models are downloaded on demand, verified against pinned hashes, never bundled in the repo):
 
-### Windows and macOS
+  | Engine | Where it runs | Notes |
+  | --- | --- | --- |
+  | **Parakeet TDT 0.6B v3 (INT8)** | Live + batch (default) | Fast, multilingual (European languages) |
+  | **Whisper** (advanced) | Live + batch | For languages outside the Parakeet set |
+  | **Cohere Transcribe 2 Nano (450M)** | Batch import / retranscription | ~955 MB download |
+  | **TinyASR Zipformer (INT8)** | Batch import / retranscription | Italian or English variant |
 
-| Platform | Download Link | Instructions |
-|----------|---------------|-------------|
-| **Windows (x64)** | [.exe installer](https://github.com/Zackriya-Solutions/meetily/releases/download/v0.5.1/meetily_0.5.1_x64-setup.exe) | Download and run the installer |
-| **macOS (Apple Silicon)** | [.dmg installer](https://github.com/Zackriya-Solutions/meetily/releases/download/v0.5.1/meetily_0.5.1_aarch64.dmg) | Open the installer, drag **Meetily** to Applications, then open it from Applications |
+  Pick the engine during setup (Parakeet, Cohere, TinyASR) or from the transcript settings; Whisper stays available as an advanced option for other languages.
 
-> **Windows compatibility:** The packaged installer uses a Vulkan-enabled Whisper build. It requires an AVX2-capable x64 CPU; AVX-512 is not required. CUDA acceleration requires a source build configured with a compatible NVIDIA CUDA toolchain.
+- **Import audio and retranscribe** existing meetings with any batch engine, with a built-in model guide that shows measured accuracy (WER) and official links for languages not benchmarked internally.
 
-### Linux (recommended): one-line install
+### Speaker diarization (offline)
 
-Requires x86_64 Linux with glibc 2.35 or newer (.deb preferred, otherwise AppImage).
+- **Post-meeting speaker labels** from a dedicated Speakers dialog: local segmentation and speaker embeddings, fully on-device.
+- **Clustering**: SphereVBx MS is the default (better speaker counts and DER on long recordings); HAC stays selectable and runs automatically as a fallback if SphereVBx fails.
+- **Persistent per-meeting speaker renaming**: names are stored per meeting, transcript segments are never rewritten.
+- **Diarize before transcription** (default ON for batch import/retranscription): audio is sliced at speaker boundaries before speech recognition, so each segment belongs to a single speaker.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/Zackriya-Solutions/meetily/main/scripts/install-linux.sh | sh
+### Summaries and models
+
+- **Built-in local AI** for summaries: choose between Qwen 3.5 (2B / 4B) and Gemma 3 (1B / 4B) during setup; the recommended model for your machine is preselected.
+- **Ollama** and external LLM providers as in upstream Meetily.
+- **Model downloads** with SHA-256 verification; weights live in the application data directory, not in this repository.
+
+### Accurate Italian benchmark (internal)
+
+Measured on the same 100-sentence subset of FLEURS Italian (2,530 words), identical audio and normalization:
+
+| Model | WER (Italian) |
+| --- | --- |
+| Cohere Transcribe 2.0 full (benchmark harness, not in the app) | 1.50% |
+| Cohere Transcribe 2 Nano (in the app, batch) | 1.98% |
+| Whisper large-v3-turbo | 3.68% |
+| Parakeet TDT 0.6B v3 | 4.15% |
+| TinyASR IT (in the app, batch) | 4.78% |
+
+Methodology: the same 100-sentence FLEURS Italian subset, identical audio and text normalization for every model. English accuracy was not measured internally (check the official model cards for English benchmarks).
+
+---
+
+## Download and install
+
+OpenVerba is built from source at the moment; packaged installers will be published on the [GitHub Releases](https://github.com/studiosynapse/openverba/releases) page. The **Check for Updates** button in the app opens that page.
+
+- **Windows** — MSI / NSIS installer from Releases
+- **macOS** — `.dmg` (Apple Silicon and Intel)
+- **Linux** — `.deb` and AppImage
+
+## Build from source
+
+Requirements: Node.js + pnpm **9.15.9**, Rust (stable), Tauri prerequisites for your platform, CMake/Ninja, and the first-run sidecar setup described in [docs/BUILDING.md](docs/BUILDING.md#first-run-sidecar-setup) (`llama-helper`, `ffmpeg`).
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run tauri:dev     # run the desktop app in development
+pnpm run tauri:build   # build the installers
 ```
 
-<details>
-<summary><b>Linux: installer options and manual installation</b></summary>
+The live speech pipeline (recording, VAD, live transcription) is unchanged from upstream; details on architecture and native commands are in [docs/architecture.md](docs/architecture.md).
 
-Pass options after `sh -s --`:
+## Architecture
 
-```sh
-# Install the AppImage instead of the .deb
-curl -fsSL https://raw.githubusercontent.com/Zackriya-Solutions/meetily/main/scripts/install-linux.sh | sh -s -- --appimage
+- **Frontend**: Next.js 14 (React 18) + TypeScript, Tailwind CSS; UI in English.
+- **Core**: Rust + Tauri v2; SQLite storage; ONNX Runtime for transcription and diarization; sherpa-onnx for batch engines; `llama-helper` sidecar for local summaries.
+- **Audio pipeline**: separate mixed-recording and VAD-selected transcription paths, preserved from upstream.
 
-# Uninstall (keeps your meetings and settings unless you add --purge)
-curl -fsSL https://raw.githubusercontent.com/Zackriya-Solutions/meetily/main/scripts/install-linux.sh | sh -s -- --uninstall
-```
+See [docs/architecture.md](docs/architecture.md) for the full picture.
 
-Run it with `--help` to see all options.
+## Differences from upstream Meetily
 
-#### Manual install (.deb / AppImage)
+- Offline speaker diarization with speaker selection, threshold/count controls, provider chain (DirectML/CPU), SphereVBx MS clustering by default.
+- Persistent per-meeting speaker renaming.
+- Diarize-before-transcription batch mode (default ON).
+- Cohere Transcribe 2 Nano and TinyASR Zipformer batch providers.
+- Redesigned model selection, model guide with measured WER, setup wizard with engine and summary-model choice.
+- Rebrand as OpenVerba (product name, icons, app identifier `dev.openverba.app`, descriptions).
+- Analytics removed: no PostHog client configured, no telemetry UI.
+- "Check for Updates" points to this repository's GitHub Releases.
 
-| Package | Download Link | Instructions |
-|---------|---------------|--------------|
-| **.deb** (x64, Debian/Ubuntu-compatible) | [.deb package](https://github.com/Zackriya-Solutions/meetily/releases/download/v0.5.1/meetily_0.5.1_amd64.deb) | `sudo apt install ./meetily_0.5.1_amd64.deb`, or alternatively `sudo dpkg -i meetily_0.5.1_amd64.deb` |
-| **AppImage** (x64) | [AppImage](https://github.com/Zackriya-Solutions/meetily/releases/download/v0.5.1/meetily_0.5.1_amd64.AppImage) | `chmod +x meetily_0.5.1_amd64.AppImage`, then `./meetily_0.5.1_amd64.AppImage`. System dependencies still apply; see the [Linux guide](https://github.com/Zackriya-Solutions/meetily/blob/main/docs/building_in_linux.md) |
+## Privacy
 
-</details>
+OpenVerba processes meeting data locally. No usage analytics, no tracking, no cloud storage. Model downloads and optional LLM providers are the only network features and happen only when you choose to use them.
 
-To build from source, see [Building on Linux](docs/building_in_linux.md) or [General Build Instructions](docs/BUILDING.md).
-
-## Key Features in Action
-
-### 🎯 Local Transcription
-
-Transcribe meetings entirely on your device using **Whisper** or **Parakeet** models. No cloud required.
-
-<p align="center">
-    <img src="docs/home.png" width="650" style="border-radius: 10px;" alt="Meetily Demo" />
-</p>
-
-### 📥 Import & Enhance `Beta`
-
-Import existing audio files to generate transcripts, or enhance to re-transcribe any recorded meeting with a different model or language, all processed locally.
-
-<p align="center">
-    <img src="docs/meetily-export.gif" width="650" style="border-radius: 10px;" alt="Import and Enhance" />
-</p>
-
-### 🤖 AI-Powered Summaries
-
-Generate meeting summaries with your choice of AI provider. **Ollama** (local) is recommended, with support for Claude, Groq, OpenRouter, and OpenAI.
-
-<p align="center">
-    <img src="docs/summary.png" width="650" style="border-radius: 10px;" alt="Summary generation" />
-</p>
-
-<p align="center">
-    <img src="docs/editor1.png" width="650" style="border-radius: 10px;" alt="Editor Summary generation" />
-</p>
-
-### 🔒 Privacy-First Design
-
-All data stays on your machine. Transcription models, recordings, and transcripts are stored locally.
-
-<p align="center">
-    <img src="docs/settings.png" width="650" style="border-radius: 10px;" alt="Local Transcription and storage" />
-</p>
-
-### 🌐 Custom OpenAI Endpoint Support
-
-Use your own OpenAI-compatible endpoint for AI summaries. Perfect for organizations with custom AI infrastructure or preferred providers.
-
-<p align="center">
-    <img src="docs/custom.png" width="650" style="border-radius: 10px;" alt="Custom OpenAI Endpoint Configuration" />
-</p>
-
-### 🎙️ Professional Audio Mixing
-
-Capture microphone and system audio simultaneously with intelligent ducking and clipping prevention.
-
-<p align="center">
-    <img src="docs/audio.png" width="650" style="border-radius: 10px;" alt="Device selection" />
-</p>
-
-### ⚡ GPU Acceleration
-
-Acceleration depends on the platform and build you use:
-
-- **macOS packages:** Metal and CoreML are enabled automatically.
-- **Windows packages:** Whisper is built with Vulkan support.
-- **Linux packages:** The `.deb` and AppImage use OpenBLAS (CPU acceleration). For GPU acceleration, build from source with the Vulkan or CUDA feature for your system.
-CUDA is available through an appropriately configured NVIDIA source build; the standard Windows installer does not select it automatically.
-
-## System Architecture
-
-Meetily is a single, self-contained application built with [Tauri](https://tauri.app/). It uses a Rust-based backend to handle all the core logic, and a Next.js frontend for the user interface.
-
-For more details, see the [Architecture documentation](docs/architecture.md).
-
-## For Developers
-
-If you want to contribute to Meetily or build it from source, you'll need to have Rust and Node.js installed. For detailed build instructions, please see the [Building from Source guide](docs/BUILDING.md).
-
-## Meetily Pro
-
-<p align="center">
-    <img src="docs/pv2.1.png" width="650" style="border-radius: 10px;" alt="Upcoming version" />
-</p>
-
-**Meetily PRO** is a professional solution with advanced features for serious users and teams. 
-
-### Community Thank-You Offer
-
-Meetily Community Edition will remain **free and open source (MIT)**. PRO exists for users and teams who want a more advanced meeting workflow, including speaker identification, custom summary templates, advanced exports, auto-meeting detection, and AI assistant integrations (MCP, CLI, webhooks), and self-hosted deployment options for teams.
-
-For the community that helped Meetily grow, we are making the upgrade easier: use coupon code **LAUNCH20** for **20% off Meetily PRO** until the next Meetily Community Edition release.
-
-### Key Advantages Over Community Edition:
-
-- **Custom Summary Templates**: Tailor summaries to your specific workflow and needs
-- **Advanced Export Options**: PDF, DOCX, and Markdown exports with formatting
-- **Auto-detect and Join Meetings**: Automatic meeting detection and joining
-- **Speaker Identification**: Who said what, on your device, live and on imported audio
-- **Chat with Meetings**: AI-powered meeting insights and queries *(Coming Soon)*
-- **Calendar Integration**: Seamless integration with your calendar *(Coming Soon)*
-- **Self-Hosted Deployment**: Deploy on your own infrastructure for teams with our enterprise plan
-- **GDPR Compliance Built-In**: Privacy by design architecture with complete audit trails
-- **Priority Support**: Dedicated support for PRO users
-
-### Who is PRO for?
-
-- **Teams and organizations** (2-100 users) requiring self-hosted deployment
-- **Power users** who need advanced export formats and custom workflows
-- **Compliance-focused organizations** requiring GDPR readiness
-
-> **Note:** Meetily Community Edition remains **free & open source forever** (MIT) with local transcription, AI summaries, and core features. PRO is a separate professional solution for users who need enhanced accuracy and advanced capabilities.
-
-Pro is $10/user/month, billed annually, with a 14-day free trial.
-
-For organizations needing 100+ users or managed compliance solutions, explore [https://meetily.ai/](https://meetily.ai/pricing).
-
-**Learn more about pricing and features:** [https://meetily.ai/pro/](https://meetily.ai/pro/)
+Read the full [Privacy Policy](PRIVACY_POLICY.md).
 
 ## Contributing
 
-We welcome contributions to Meetily! Before starting, search existing issues and PRs and read [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents should also follow [AGENTS.md](AGENTS.md). Use the [issue forms](https://github.com/Zackriya-Solutions/meetily/issues/new/choose) for actionable bug reports, feature requests, and documentation problems; ask usage questions in the [Meetily community chat](https://discord.gg/crRymMQBFH).
+Use [GitHub Issues](https://github.com/studiosynapse/openverba/issues) for bug reports and feature requests; focused pull requests against `main` are welcome too. Please never attach private recordings, transcripts or credentials.
 
-Thanks for all the contributions. Our community is what makes this project possible.
+## Credits and license
 
-## License
+- **OpenVerba** — © 2026 Studio Synapse (OpenVerba modifications), MIT License.
+- **Meetily** — © 2024 Zackriya Solutions, MIT License. OpenVerba is based on Meetily; this project is not endorsed by or affiliated with the upstream project.
+- **Third-party components** — see [NOTICE](NOTICE) for third-party components and model attributions.
+- "Meetily" and other upstream marks remain the property of their owners; their use here is purely factual attribution.
 
-MIT License - Feel free to use this project for your own purposes.
-
-## Acknowledgments
-
-- We borrowed some code from [Whisper.cpp](https://github.com/ggerganov/whisper.cpp).
-- We borrowed some code from [Screenpipe](https://github.com/mediar-ai/screenpipe).
-- We borrowed some code from [transcribe-rs](https://crates.io/crates/transcribe-rs).
-- Thanks to **NVIDIA** for developing the **Parakeet** model.
-- Thanks to [istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) for providing the **ONNX conversion** of the Parakeet model.
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/chart?repos=Zackriya-Solutions/meetily&type=date&legend=top-left)](https://www.star-history.com/?repos=Zackriya-Solutions%2Fmeetily&type=date&legend=bottom-right)
+The [LICENSE.md](LICENSE.md) file keeps the original upstream copyright notice and adds the copyright notice for the OpenVerba modifications, as required by the MIT License.

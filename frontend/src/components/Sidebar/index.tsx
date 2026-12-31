@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { ChevronDown, ChevronRight, File, Settings, ChevronLeftCircle, ChevronRightCircle, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload } from 'lucide-react';
-import { useRouter, usePathname } from 'next/navigation';
+import { usePathname } from 'next/navigation';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { ConfirmationModal } from '../ConfirmationModel/confirmation-modal';
@@ -40,7 +41,7 @@ interface SidebarItem {
 }
 
 const Sidebar: React.FC = () => {
-  const router = useRouter();
+  const router = useAppNavigate();
   const pathname = usePathname();
   const {
     currentMeeting,
@@ -462,6 +463,7 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={() => router.push('/')}
+                onMouseEnter={() => router.prefetch('/')}
                 className={`p-2 rounded-lg transition-colors duration-150 ${isHomePage ? 'bg-gray-100' : 'hover:bg-gray-100'
                   }`}
               >
@@ -530,6 +532,7 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={() => pathname === '/feedback' ? router.replace('/settings') : router.push('/settings')}
+                onMouseEnter={() => router.prefetch('/settings')}
                 className={`p-2 rounded-lg transition-colors duration-150 ${isSettingsPage ? 'bg-gray-100' : 'hover:bg-gray-100'
                   }`}
               >
@@ -575,6 +578,13 @@ const Sidebar: React.FC = () => {
             } cursor-pointer`
             }`}
           style={item.type === 'folder' && depth === 0 ? {} : { paddingLeft }}
+          onMouseEnter={() => {
+            if (item.type !== 'folder') {
+              const basePath = item.id.startsWith('intro-call') ? '/' :
+                item.id.includes('-') ? `/meeting-details?id=${item.id}` : `/notes/${item.id}`;
+              router.prefetch(basePath);
+            }
+          }}
           onClick={() => {
             if (item.type === 'folder') {
               toggleFolder(item.id);
@@ -692,7 +702,7 @@ const Sidebar: React.FC = () => {
             {!isCollapsed && (
               <div className="p-3">
                 {/* <span className="text-lg text-center border rounded-full bg-blue-50 border-white font-semibold text-gray-700 mb-2 block items-center">
-                  <span>Meetily</span>
+                  <span>OpenVerba</span>
                 </span> */}
                 <Logo isCollapsed={isCollapsed} />
 
@@ -727,6 +737,7 @@ const Sidebar: React.FC = () => {
             {!isCollapsed && (
               <div
                 onClick={() => router.push('/')}
+                onMouseEnter={() => router.prefetch('/')}
                 className="p-3  text-lg font-semibold items-center hover:bg-gray-100 h-10   flex mx-3 mt-3 rounded-lg cursor-pointer"
               >
                 <Home className="w-4 h-4 mr-2" />
@@ -806,6 +817,7 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => pathname === '/feedback' ? router.replace('/settings') : router.push('/settings')}
+              onMouseEnter={() => router.prefetch('/settings')}
               className="w-full flex items-center justify-center px-3 py-1.5 mt-1 mb-1 text-sm font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg transition-colors shadow-sm"
             >
               <Settings className="w-4 h-4 mr-2" />

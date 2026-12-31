@@ -77,3 +77,12 @@ experiments/
 target/
 
 frontend/src-tauri/binaries/
+
+# Internal development docs and research spikes: kept locally, not published.
+/spikes/
+/FORK_NOTES.md
+/MODIFICHE-FORK.md
+/docs/modelli-asr-wer.md
+/docs/release/
+/AGENTS.md
+/CLAUDE.md

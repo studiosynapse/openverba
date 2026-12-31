@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useTranscripts } from '@/contexts/TranscriptContext';
@@ -67,7 +67,7 @@ export function useRecordingStop(
     setIsMeetingActive,
   } = useSidebar();
 
-  const router = useRouter();
+  const router = useAppNavigate();
 
   // Guard to prevent duplicate/concurrent stop calls (e.g., from UI and tray simultaneously)
   const stopInProgressRef = useRef(false);

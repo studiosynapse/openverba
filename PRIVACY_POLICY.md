@@ -1,22 +1,23 @@
-# Meetily Privacy Policy
+# OpenVerba Privacy Policy
 
-*Last updated: [Current Date]*
+*Last updated: 31 December 2026*
 
 ## Our Privacy-First Commitment
 
-Meetily is built on the principle that your meeting data should remain private and under your control. This privacy policy explains how we handle data in our open-source meeting assistant.
+OpenVerba is built on the principle that your meeting data should remain private and under your control. This privacy policy explains how OpenVerba (the open-source meeting assistant in this repository) handles data.
 
-## Data Processing Philosophy
+## Local-First Processing
 
-### Local-First Processing
-- **Meeting transcription**: Processed entirely on your device using local Whisper models
-- **Audio recordings**: Never transmitted to external servers
-- **Meeting content**: Remains on your infrastructure
-- **AI summaries**: Generated locally or through your chosen LLM provider
+- **Meeting transcription**: processed entirely on your device with local speech-recognition models (Parakeet, Whisper, Cohere Transcribe 2 Nano, TinyASR)
+- **Speaker diarization**: processed on your device with local models
+- **Audio recordings**: stored on your device, never transmitted to external servers
+- **Meeting content**: remains on your infrastructure
+- **AI summaries**: generated locally by default (built-in local models or Ollama) or through a provider you explicitly configure
 
-Official builds may fetch seasonal assets from meetily.ai.
+Official builds may fetch app assets from openverba.dev.
 
 ### Your Data Ownership
+
 - You own all meeting data, transcripts, and recordings
 - Data is stored locally on your device
 - No vendor lock-in - export your data anytime
@@ -24,108 +25,74 @@ Official builds may fetch seasonal assets from meetily.ai.
 
 ## Usage Analytics
 
-### What We Collect
-Usage analytics is optional and off by default. When you choose to enable it, Meetily collects minimal, anonymized usage data:
+**OpenVerba does not collect usage analytics.** There is no telemetry, no product analytics and no crash-reporting service built into this application, and no analytics provider is configured. The application does not send usage events anywhere.
 
-**Application Usage:**
-- Feature usage patterns (which tools you use most)
-- Session duration and frequency
-- Performance metrics (transcription success rates, error frequencies)
-- UI interaction patterns (button clicks, navigation flows)
+In particular, OpenVerba never collects:
 
-**Technical Metrics:**
-- Application version and platform information
-- Error logs and crash reports (anonymized)
-- Performance benchmarks (processing times, resource usage)
+- Meeting content, transcripts, or recordings
+- Personal information or identifiable data
+- File names, meeting titles, or metadata
+- Audio data or voice patterns
+- Participant names or contact information
+- LLM conversations or AI-generated content
 
-### What We DON'T Collect
-We never collect:
-- ❌ Meeting content, transcripts, or recordings
-- ❌ Personal information or identifiable data
-- ❌ File names, meeting titles, or metadata
-- ❌ Audio data or voice patterns
-- ❌ Participant names or contact information
-- ❌ LLM conversations or AI-generated content
-
-### Why We Collect This Data
-When enabled, analytics helps us with:
-- **Product Quality**: Identifying and fixing bugs that impact user experience
-- **Performance Optimization**: Understanding resource usage and system bottlenecks
-- **Security**: Detecting potential security issues and vulnerabilities
-- **Feature Development**: Making data-driven decisions about new features
-- **Open Source Sustainability**: Ensuring the project meets user needs effectively
-
-### Analytics Implementation
-- **Provider**: PostHog (privacy-focused analytics platform)
-- **Default**: Off by default; analytics starts only after you enable it in settings
-- **Anonymization**: All data linked to generated user IDs only - no personal identification
-- **Data retention**: 12 months maximum, then automatically deleted
-- **Encryption**: All data encrypted in transit using industry-standard protocols
-- **Location**: Data processed in accordance with PostHog's privacy policy
-- **Access Control**: Strictly limited to core development team members
+If an analytics component exists in the source tree for historical reasons (inherited from the upstream project), it is shipped disabled and unconfigured in OpenVerba.
 
 ## Third-Party Services
 
+OpenVerba itself contacts no third-party service. Network access happens only when you choose to use a feature that needs it:
+
+### Model Downloads
+
+Model weights (speech recognition, diarization, summarization) are downloaded from their public hosting locations (for example Hugging Face, GitHub Releases, sherpa-onnx releases) the first time you select them. The downloaded files are verified against pinned hashes.
+
 ### LLM Providers (Optional)
-If you choose to use external LLM providers:
-- **Anthropic Claude**: Subject to Anthropic's privacy policy
-- **Groq**: Subject to Groq's privacy policy
-- **Local Ollama**: Processed entirely on your device
 
-### Analytics Service (Optional)
-- **PostHog**: Used for usage analytics when enabled
-- **Data**: Only anonymized usage patterns, no meeting content
-- **Control**: Completely optional, off by default, and user-controlled
+If you configure an external LLM provider for summaries:
+- **Anthropic Claude**: subject to Anthropic's privacy policy
+- **Groq**: subject to Groq's privacy policy
+- Other OpenAI-compatible endpoints: subject to the privacy policy of the provider you configure
+- **Local Ollama**: processed entirely on your device
 
+### Update Checks
 
+The "Check for Updates" button opens the project's GitHub Releases page in your browser. OpenVerba does not send background update requests.
 
 ## Your Privacy Rights
 
 ### Data Control
-- **Access**: View all data stored locally on your device
-- **Export**: Export your data in standard formats
-- **Delete**: Remove all data from your device
 
+- **Access**: view all data stored locally on your device
+- **Export**: export your data in standard formats
+- **Delete**: remove all data from your device
 
-### Analytics Transparency
-- **Open source**: Full analytics implementation available for review in our source code
-- **Opt-in**: New and existing installs have analytics disabled until you turn it on
-- **Questions**: Contact us for any analytics-related concerns
+### Transparency
+
+- **Open source**: the complete implementation is available for review in this repository
+- **No tracking**: no hidden data collection or tracking
+- **Questions**: contact us for any privacy-related concern
 
 ## Data Security
 
-### Local Security
-- Data encrypted at rest using your device's security features
+- Data stays on your device and is protected by your operating system's file permissions and disk encryption
 - No transmission of sensitive meeting data
-- Standard file system permissions protect your data
-
-### Open Source Transparency
 - Full source code available for security review
-- Community-audited privacy implementations
-- No hidden data collection or tracking
 
 ## Changes to This Policy
 
-We will notify users of any material changes to this privacy policy through:
-- Updates to this document in our GitHub repository
-- Release notes for application updates
-- In-app notifications for significant privacy changes
+Material changes to this policy will be recorded in this document in the GitHub repository and noted in release notes for application updates.
 
 ## Contact Us
 
 For privacy-related questions or concerns:
-- **GitHub Issues**: [Create an issue](https://github.com/Zackriya-Solutions/meeting-minutes/issues)
-- **Email**: [Contact form](https://www.zackriya.com/service-interest-form/)
-- **Community**: [Discord](https://discord.gg/crRymMQBFH)
+
+- **GitHub Issues**: [studiosynapse/openverba issues](https://github.com/studiosynapse/openverba/issues)
+- **Email**: contacts@openverba.dev
 
 ## Open Source Commitment
 
-As an open-source project under MIT license, you can:
-- Review our complete privacy implementation
-- Modify data handling to meet your requirements
-- Deploy entirely on your own infrastructure
-- Contribute to privacy improvements
+OpenVerba is released under the MIT License. You can review the complete privacy implementation, modify data handling to meet your requirements, self-host and contribute to privacy improvements.
 
 ---
 
-*This privacy policy applies to Meetily v0.0.5 and later versions. For enterprise deployments, additional privacy controls may be available.*
+*This privacy policy applies to OpenVerba. OpenVerba is based on Meetily by Zackriya Solutions (MIT License) and is not affiliated with or endorsed by the upstream project.*

@@ -35,6 +35,11 @@ pub struct Transcript {
     pub audio_start_time: Option<f64>,
     pub audio_end_time: Option<f64>,
     pub duration: Option<f64>,
+    // Speaker label assigned by offline diarization post-processing (e.g. "speaker_00").
+    // Column added by migration 20251110000001. `default` keeps SELECT * working on
+    // databases where the migration has not been applied yet (None = unknown speaker).
+    #[sqlx(default)]
+    pub speaker: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize, Deserialize)]

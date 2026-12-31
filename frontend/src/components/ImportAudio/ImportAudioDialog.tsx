@@ -33,10 +33,11 @@ import {
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useImportAudio, ImportResult } from '@/hooks/useImportAudio';
-import { useRouter } from 'next/navigation';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useSidebar } from '../Sidebar/SidebarProvider';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
+import { ModelGuide } from '../ModelGuide';
 
 
 interface ImportAudioDialogProps {
@@ -70,13 +71,15 @@ export function ImportAudioDialog({
   preselectedFile,
   onComplete,
 }: ImportAudioDialogProps) {
-  const router = useRouter();
+  const router = useAppNavigate();
   const { refetchMeetings } = useSidebar();
   const { selectedLanguage, transcriptModelConfig } = useConfig();
 
   const [title, setTitle] = useState('');
   const [selectedLang, setSelectedLang] = useState(selectedLanguage || 'auto');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  // Round 18: opt-in diarize-first (session-only, default OFF).
+  const [diarizeFirst, setDiarizeFirst] = useState(true);
   const [titleModifiedByUser, setTitleModifiedByUser] = useState(false);
 
   // Always start as false — represents "dialog has not yet been opened".
@@ -92,7 +95,9 @@ export function ImportAudioDialog({
     loadingModels,
     fetchModels,
     resetSelection,
+    downloadModelForOption,
   } = useTranscriptionModels(transcriptModelConfig);
+  const [downloadingModel, setDownloadingModel] = useState(false);
 
   const handleImportComplete = useCallback((result: ImportResult) => {
     toast.success(`Import complete! ${result.segments_count} segments created.`);
@@ -170,12 +175,13 @@ export function ImportAudioDialog({
     return availableModels.find((m) => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModel?.provider === 'parakeet';
+  const isTinyAsrModel = selectedModel?.provider === 'tinyasr';
 
   useEffect(() => {
-    if (isParakeetModel && selectedLang !== 'auto') {
+    if ((isParakeetModel || isTinyAsrModel) && selectedLang !== 'auto') {
       setSelectedLang('auto');
     }
-  }, [isParakeetModel, selectedLang]);
+  }, [isParakeetModel, isTinyAsrModel, selectedLang]);
 
   const handleSelectFile = async () => {
     const info = await selectFile();
@@ -184,15 +190,31 @@ export function ImportAudioDialog({
     }
   };
 
+  const selectedModelDownloaded = !!selectedModel?.downloaded;
+
+  const handleDownloadSelectedModel = async () => {
+    if (!selectedModel || downloadingModel) return;
+    setDownloadingModel(true);
+    try {
+      await downloadModelForOption(selectedModel);
+      toast.success(`${selectedModel.displayName} downloaded`);
+    } catch (err) {
+      toast.error('Model download failed', { description: String(err) });
+    } finally {
+      setDownloadingModel(false);
+    }
+  };
+
   const handleStartImport = async () => {
-    if (!fileInfo) return;
+    if (!fileInfo || !selectedModelDownloaded) return;
 
     await startImport(
       fileInfo.path,
       title || fileInfo.filename,
-      isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang,
+      isParakeetModel || isTinyAsrModel ? null : selectedLang === 'auto' ? null : selectedLang,
       selectedModel?.name || null,
-      selectedModel?.provider || null
+      selectedModel?.provider || null,
+      { diarizeFirst }
     );
   };
 
@@ -227,7 +249,7 @@ export function ImportAudioDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-[500px]"
+        className="w-[calc(100vw-2rem)] max-w-[500px] max-h-[90vh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0"
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
       >
@@ -264,17 +286,17 @@ export function ImportAudioDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <div className="space-y-4 py-4 min-w-0 w-full">
           {/* File selection / info */}
           {!isProcessing && !error && (
             <>
               {fileInfo ? (
-                <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                  <div className="flex items-start gap-3">
+                <div className="bg-gray-50 rounded-lg p-4 space-y-3 min-w-0">
+                  <div className="flex items-start gap-3 min-w-0">
                     <FileAudio className="h-8 w-8 text-blue-600 flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-gray-900 truncate">{fileInfo.filename}</p>
-                      <div className="flex items-center gap-4 text-sm text-gray-500 mt-1">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 mt-1 min-w-0">
                         <span className="flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5" />
                           {formatDuration(fileInfo.duration_seconds)}
@@ -327,7 +349,7 @@ export function ImportAudioDialog({
 
               {/* Advanced options (collapsible) */}
               {fileInfo && (
-                <div className="border rounded-lg">
+                <div className="border rounded-lg min-w-0 w-full overflow-hidden">
                   <button
                     onClick={() => setShowAdvanced(!showAdvanced)}
                     className="w-full flex items-center justify-between p-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
@@ -341,16 +363,33 @@ export function ImportAudioDialog({
                   </button>
 
                   {showAdvanced && (
-                    <div className="p-3 pt-0 space-y-4 border-t">
+                    <div className="p-3 pt-0 space-y-4 border-t min-w-0">
+                      {/* Round 18: opt-in diarize-first (batch only, default OFF) */}
+                      <div className="space-y-1 pt-3">
+                        <label className="flex items-start gap-2 text-sm min-w-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={diarizeFirst}
+                            onChange={(e) => setDiarizeFirst(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 flex-shrink-0 accent-blue-600"
+                          />
+                          <span className="min-w-0">Diarize before transcription (per-speaker segments)</span>
+                        </label>
+                        <p className="text-xs text-muted-foreground pl-6">
+                          Import/Retranscription only (live recording is not affected): cuts the audio at speaker changes before
+                          ASR, so each segment has a single speaker. Slower (double processing).
+                          Uses the provider/clustering from the current Speakers settings.
+                        </p>
+                      </div>
                       {/* Language selector */}
-                      {!isParakeetModel ? (
+                      {!isParakeetModel && !isTinyAsrModel ? (
                         <div className="space-y-2">
                           <div className="flex items-center gap-2">
                             <Globe className="h-4 w-4 text-muted-foreground" />
                             <span className="text-sm font-medium">Language</span>
                           </div>
                           <Select value={selectedLang} onValueChange={setSelectedLang}>
-                            <SelectTrigger className="w-full">
+                            <SelectTrigger className="w-full min-w-0 overflow-hidden [&>span]:truncate [&>span]:min-w-0">
                               <SelectValue placeholder="Select language" />
                             </SelectTrigger>
                             <SelectContent className="max-h-60">
@@ -369,7 +408,9 @@ export function ImportAudioDialog({
                             <span className="text-sm font-medium">Language</span>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            Language selection isn't supported for Parakeet. It always uses automatic detection.
+                            {isTinyAsrModel
+                              ? 'For TinyASR the language is the one of the selected model (IT/EN).'
+                              : "Language selection isn't supported for Parakeet. It always uses automatic detection."}
                           </p>
                         </div>
                       )}
@@ -386,7 +427,7 @@ export function ImportAudioDialog({
                             onValueChange={setSelectedModelKey}
                             disabled={loadingModels}
                           >
-                            <SelectTrigger className="w-full">
+                            <SelectTrigger className="w-full min-w-0 overflow-hidden [&>span]:truncate [&>span]:min-w-0" title={selectedModel ? `${selectedModel.displayName} (${Math.round(selectedModel.size_mb)} MB)${selectedModel.downloaded ? '' : ' · Download required'}` : undefined}>
                               <SelectValue placeholder={loadingModels ? 'Loading models...' : 'Select model'} />
                             </SelectTrigger>
                             <SelectContent>
@@ -396,12 +437,31 @@ export function ImportAudioDialog({
                                   value={`${model.provider}:${model.name}`}
                                 >
                                   {model.displayName} ({Math.round(model.size_mb)} MB)
+                                  {model.downloaded ? '' : ' · Download required'}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
+                          {selectedModel && !selectedModelDownloaded && (
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleDownloadSelectedModel}
+                                disabled={downloadingModel || selectedModel.status === 'downloading'}
+                              >
+                                {downloadingModel || selectedModel.status === 'downloading' ? (
+                                  <><Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> Downloading…</>
+                                ) : (
+                                  <>Download {Math.round(selectedModel.size_mb)} MB</>
+                                )}
+                              </Button>
+                              <span className="text-xs text-muted-foreground">Import unlocks once downloaded</span>
+                            </div>
+                          )}
                         </div>
                       )}
+                      <ModelGuide />
                     </div>
                   )}
                 </div>
@@ -436,7 +496,7 @@ export function ImportAudioDialog({
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="min-w-0 flex-wrap gap-2">
           {!isProcessing && !error && (
             <>
               <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -445,7 +505,8 @@ export function ImportAudioDialog({
               <Button
                 onClick={handleStartImport}
                 className="bg-blue-600 hover:bg-blue-700"
-                disabled={!fileInfo}
+                disabled={!fileInfo || !selectedModelDownloaded}
+                title={!selectedModelDownloaded ? 'Download the selected model first' : undefined}
               >
                 <Upload className="h-4 w-4 mr-2" />
                 Import

@@ -1,5 +1,5 @@
 [package]
-name = "meetily"
+name = "openverba"
 version = "0.5.1"
 description = "A Tauri App for meeting minutes"
 authors = ["Sujith S"]
@@ -139,11 +139,23 @@ symphonia = { version = "0.5.4", features = ["aac", "isomp4", "mp3", "flac", "og
 rand = "0.8.5"
 rayon = "1.10"
 rubato = "0.15.0"
+# Diarization offline post-stop (round 3): model download integrity + tarball extraction.
+# All three crates are already present in Cargo.lock at these versions.
+sha2 = "0.10"
+tar = "0.4"
+bzip2 = "0.5"
+# Diarization engine (round 4): sherpa-onnx safe Rust wrapper (Apache-2.0).
+# "shared" feature (not default "static"): the Windows static archive is built
+# against the MT runtime and conflicts (LNK2038/LNK1169) with whisper-rs (MD)
+# in this crate — verified at link time in round 4. Shared mode downloads the
+# prebuilt shared archive and copies DLLs next to Cargo binaries; bundling
+# those DLLs in the Tauri installer is a release follow-up (RELEASING.md).
+sherpa-onnx = { version = "2.0.4", default-features = false, features = ["shared"] }
 ringbuf = "0.4.8"
 tempfile = "3.3.0"
 whatlang = "0.16.4"
 
-ffmpeg-sidecar = { git = "https://github.com/nathanbabcock/ffmpeg-sidecar", branch = "main" }
+ffmpeg-sidecar = { git = "https://github.com/nathanbabcock/ffmpeg-sidecar", rev = "b0f48a514235d1278d860f4a0af66aa9d6e1618d" }
 
 sqlx = { version = "0.8", features = [ "runtime-tokio", "sqlite", "chrono"] }
 
@@ -153,7 +165,6 @@ tauri-plugin-fs = "2.4.0"
 tauri-plugin-dialog = "2.3.0"
 tauri-plugin-store = "2.4.0"
 tauri-plugin-notification = "2.3.1"
-tauri-plugin-updater = "2.3.0"
 tauri-plugin-process = "2.3.0"
 
 # Desktop-only single instance guard
@@ -185,7 +196,7 @@ whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
 #   --features openblas (OpenBLAS optimization, requires BLAS_INCLUDE_DIRS)
 [target.'cfg(target_os = "windows")'.dependencies]
 whisper-rs = { version = "0.13.2", features = ["raw-api"] }
-ort = { version = "2.0.0-rc.10", features = ["load-dynamic"] }
+ort = { version = "2.0.0-rc.10", features = ["load-dynamic", "directml"] }
 futures-channel = "0.3.31"
 
 # Linux-specific dependencies

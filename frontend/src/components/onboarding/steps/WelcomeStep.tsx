@@ -24,8 +24,8 @@ export function WelcomeStep() {
 
   return (
     <OnboardingContainer
-      title="Welcome to Meetily"
-      description="Record. Transcribe. Summarize. All on your device."
+      title="Welcome to OpenVerba"
+      description="Verba volant, scripta manent. Record. Transcribe. Summarize. All on your device."
       step={1}
       hideProgress={true}
     >

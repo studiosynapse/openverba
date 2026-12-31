@@ -19,7 +19,7 @@ import { useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
 import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 
 export default function Home() {
   // Local page state (not moved to contexts)
@@ -59,7 +59,7 @@ export default function Home() {
     deleteRecoverableMeeting
   } = useTranscriptRecovery();
 
-  const router = useRouter();
+  const router = useAppNavigate();
 
   useEffect(() => {
     // Track page view

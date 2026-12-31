@@ -68,6 +68,10 @@ pub struct RetranscriptionResult {
     pub segments_count: usize,
     pub duration_seconds: f64,
     pub language: Option<String>,
+    /// Round 18 (additive): true when the opt-in diarize-first slice flow
+    /// actually produced the segments (false = plain VAD pipeline).
+    #[serde(default)]
+    pub diarize_first_used: bool,
 }
 
 /// Error during retranscription
@@ -95,6 +99,10 @@ pub async fn start_retranscription<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    diarize_first: Option<bool>,
+    diarize_provider: Option<String>,
+    diarize_clustering: Option<String>,
+    diarize_num_speakers: Option<u32>,
 ) -> Result<RetranscriptionResult> {
     // Acquire guard - ensures flag is cleared even on panic/early return
     let _guard = RetranscriptionGuard::acquire().map_err(|e| anyhow!(e))?;
@@ -103,10 +111,18 @@ pub async fn start_retranscription<R: Runtime>(
     RETRANSCRIPTION_CANCELLED.store(false, Ordering::SeqCst);
 
     let use_parakeet = provider.as_deref() == Some("parakeet");
-    let result = run_retranscription(app.clone(), meeting_id.clone(), meeting_folder_path, language, model, provider).await;
+    let use_cohere = provider.as_deref() == Some("cohere");
+    let use_tinyasr = provider.as_deref() == Some("tinyasr");
+    let result = run_retranscription(app.clone(), meeting_id.clone(), meeting_folder_path, language, model, provider, diarize_first, diarize_provider, diarize_clustering, diarize_num_speakers).await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    if use_cohere {
+        crate::cohere_engine::commands::unload_cohere();
+    } else if use_tinyasr {
+        crate::tinyasr_engine::commands::unload_tinyasr();
+    } else {
+        super::common::unload_engine_after_batch(use_parakeet).await;
+    }
 
     // Guard will automatically clear flag on drop
     // No need for manual: RETRANSCRIPTION_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -119,7 +135,8 @@ pub async fn start_retranscription<R: Runtime>(
                     "meeting_id": res.meeting_id,
                     "segments_count": res.segments_count,
                     "duration_seconds": res.duration_seconds,
-                    "language": res.language
+                    "language": res.language,
+                    "diarize_first_used": res.diarize_first_used
                 }),
             );
         }
@@ -139,7 +156,7 @@ pub async fn start_retranscription<R: Runtime>(
 
 /// Find audio file in meeting folder
 /// Tries common names first, then scans for any file with an audio extension
-fn find_audio_file(folder: &Path) -> Result<PathBuf> {
+pub(crate) fn find_audio_file(folder: &Path) -> Result<PathBuf> {
     let candidates = [
         "audio.mp4", "audio.m4a", "audio.wav", "audio.mp3",
         "audio.flac", "audio.ogg", "recording.mp4",
@@ -177,12 +194,18 @@ async fn run_retranscription<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    diarize_first: Option<bool>,
+    diarize_provider: Option<String>,
+    diarize_clustering: Option<String>,
+    diarize_num_speakers: Option<u32>,
 ) -> Result<RetranscriptionResult> {
     let folder_path = PathBuf::from(&meeting_folder_path);
     let audio_path = find_audio_file(&folder_path)?;
 
     // Determine which provider to use (default to whisper)
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    let use_cohere = provider.as_deref() == Some("cohere");
+    let use_tinyasr = provider.as_deref() == Some("tinyasr");
 
     info!(
         "Starting retranscription for meeting {} with language {:?}, model {:?}, provider {:?}",
@@ -239,6 +262,13 @@ async fn run_retranscription<R: Runtime>(
     let app_for_vad = app.clone();
     let meeting_id_for_vad = meeting_id.clone();
 
+    // Round 18: keep a copy for full-buffer diarization + slice extraction
+    // (the VAD closure below moves `audio_samples`).
+    let audio_keep: Option<Vec<f32>> = if diarize_first.unwrap_or(false) {
+        Some(audio_samples.clone())
+    } else {
+        None
+    };
     let speech_segments = tokio::task::spawn_blocking(move || {
         get_speech_chunks_with_progress(
             &audio_samples,
@@ -297,10 +327,45 @@ async fn run_retranscription<R: Runtime>(
         return Err(anyhow!("No speech detected in audio file"));
     }
 
+    // Round 18 (opt-in, default OFF): diarize the full buffer BEFORE ASR so
+    // slices can be cut at speaker changes. Any failure falls back to the
+    // plain VAD pipeline below (speaker=None), never losing the transcript.
+    let mut diarize_spans: Option<Vec<crate::diarization::overlap::DiarSpan>> = None;
+    if let Some(samples_for_diarize) = audio_keep.clone() {
+        emit_progress(&app, &meeting_id, "diarizing", 22, "Recognizing speakers first...");
+        match crate::diarization::commands::diarize_full_buffer(
+            &app,
+            samples_for_diarize,
+            diarize_provider.clone(),
+            diarize_clustering.clone(),
+            diarize_num_speakers,
+        )
+        .await
+        {
+            Ok(outcome) if !outcome.spans.is_empty() => {
+                info!(
+                    "diarize_first outcome=ok spans={} clustering={} provider={}",
+                    outcome.spans.len(), outcome.clustering_used, outcome.provider_used
+                );
+                diarize_spans = Some(outcome.spans);
+            }
+            Ok(_) => {
+                warn!("diarize_first outcome=fallback reason=zero_spans (plain VAD pipeline)");
+            }
+            Err(e) => {
+                warn!("diarize_first outcome=fallback reason=error error={} (plain VAD pipeline)", e);
+            }
+        }
+        if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+            return Err(anyhow!("Retranscription cancelled"));
+        }
+    }
+    let diarize_first_used = diarize_spans.is_some();
+
     emit_progress(&app, &meeting_id, "transcribing", 25, "Loading transcription engine...");
 
     // Initialize the appropriate engine once (not per-segment)
-    let whisper_engine = if !use_parakeet {
+    let whisper_engine = if !use_parakeet && !use_cohere && !use_tinyasr {
         Some(get_or_init_whisper(&app, model.as_deref()).await?)
     } else {
         None
@@ -310,26 +375,77 @@ async fn run_retranscription<R: Runtime>(
     } else {
         None
     };
+    let cohere_engine = if use_cohere {
+        Some(
+            crate::cohere_engine::commands::get_or_init_cohere(&app, language.as_deref())
+                .map_err(|e| anyhow!("Failed to initialize Cohere engine: {}", e))?,
+        )
+    } else {
+        None
+    };
+    let tinyasr_engine = if use_tinyasr {
+        // TinyASR is per-language by model (IT/EN); the dialog language is ignored.
+        let tinyasr_model = resolve_tinyasr_model(&app, model.as_deref()).await;
+        Some(
+            crate::tinyasr_engine::commands::get_or_init_tinyasr(&app, &tinyasr_model)
+                .map_err(|e| anyhow!("Failed to initialize TinyASR engine: {}", e))?,
+        )
+    } else {
+        None
+    };
 
     // Split very long segments at silence boundaries for better transcription quality.
     // Hard cuts at arbitrary sample positions lose words at boundaries. Instead, scan
     // for the lowest-energy window near the target split point and cut there.
     const MAX_SEGMENT_SAMPLES: usize = 25 * 16000; // 25 seconds at 16kHz
 
-    let mut processable_segments: Vec<crate::audio::vad::SpeechSegment> = Vec::new();
-    for segment in &speech_segments {
-        if segment.samples.len() > MAX_SEGMENT_SAMPLES {
-            debug!(
-                "Splitting large segment ({:.0}ms, {} samples) at silence boundaries",
-                segment.end_timestamp_ms - segment.start_timestamp_ms,
-                segment.samples.len()
-            );
+    // Round 18: with diarize-first, processable items are homogeneous slices
+    // (VAD x diarization intersection, see audio::diarize_first); otherwise
+    // the original VAD segments with speaker=None (behavior unchanged).
+    let mut processable_segments: Vec<(crate::audio::vad::SpeechSegment, Option<String>)> = Vec::new();
+    if let Some(spans) = &diarize_spans {
+        let vad_intervals: Vec<(f64, f64)> = speech_segments
+            .iter()
+            .map(|s| (s.start_timestamp_ms / 1000.0, s.end_timestamp_ms / 1000.0))
+            .collect();
+        let slices = crate::audio::diarize_first::build_slices(&vad_intervals, spans);
+        info!("diarize_first slices={} from {} VAD segments", slices.len(), total_segments);
+        let buffer: &[f32] = audio_keep.as_deref().unwrap_or(&[]);
+        for slice in &slices {
+            let start_sample = ((slice.start_s * 16000.0).round() as usize).min(buffer.len());
+            let end_sample = ((slice.end_s * 16000.0).round() as usize).min(buffer.len());
+            if end_sample <= start_sample {
+                continue;
+            }
+            let seg = crate::audio::vad::SpeechSegment {
+                samples: buffer[start_sample..end_sample].to_vec(),
+                start_timestamp_ms: slice.start_s * 1000.0,
+                end_timestamp_ms: slice.end_s * 1000.0,
+                confidence: 0.0,
+            };
+            if seg.samples.len() > MAX_SEGMENT_SAMPLES {
+                for piece in split_segment_at_silence(&seg, MAX_SEGMENT_SAMPLES) {
+                    processable_segments.push((piece, slice.speaker.clone()));
+                }
+            } else {
+                processable_segments.push((seg, slice.speaker.clone()));
+            }
+        }
+    } else {
+        for segment in &speech_segments {
+            if segment.samples.len() > MAX_SEGMENT_SAMPLES {
+                debug!(
+                    "Splitting large segment ({:.0}ms, {} samples) at silence boundaries",
+                    segment.end_timestamp_ms - segment.start_timestamp_ms,
+                    segment.samples.len()
+                );
 
-            let sub_segments = split_segment_at_silence(segment, MAX_SEGMENT_SAMPLES);
-            debug!("Split into {} sub-segments", sub_segments.len());
-            processable_segments.extend(sub_segments);
-        } else {
-            processable_segments.push(segment.clone());
+                let sub_segments = split_segment_at_silence(segment, MAX_SEGMENT_SAMPLES);
+                debug!("Split into {} sub-segments", sub_segments.len());
+                processable_segments.extend(sub_segments.into_iter().map(|s| (s, None)));
+            } else {
+                processable_segments.push((segment.clone(), None));
+            }
         }
     }
 
@@ -337,10 +453,10 @@ async fn run_retranscription<R: Runtime>(
     info!("Processing {} segments (after splitting)", processable_count);
 
     // Process each speech segment with progress updates
-    let mut all_transcripts: Vec<(String, f64, f64)> = Vec::new(); // (text, start_ms, end_ms)
+    let mut all_transcripts: Vec<(String, f64, f64, Option<String>)> = Vec::new(); // (text, start_ms, end_ms, speaker_key)
     let mut total_confidence = 0.0f32;
 
-    for (i, segment) in processable_segments.iter().enumerate() {
+    for (i, (segment, segment_speaker)) in processable_segments.iter().enumerate() {
         // Check for cancellation before each segment
         if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
             return Err(anyhow!("Retranscription cancelled"));
@@ -369,7 +485,29 @@ async fn run_retranscription<R: Runtime>(
         }
 
         // Transcribe this segment
-        let (text, conf) = if use_parakeet {
+        let (text, conf) = if use_cohere {
+            let engine = cohere_engine.as_ref().unwrap().clone();
+            let samples = segment.samples.clone();
+            let text = tauri::async_runtime::spawn_blocking(move || {
+                let guard = engine.lock().unwrap_or_else(|e| e.into_inner());
+                guard.transcribe(&samples)
+            })
+            .await
+            .map_err(|e| anyhow!("Cohere transcription task failed on segment {}: {}", i, e))?
+            .map_err(|e| anyhow!("Cohere transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_tinyasr {
+            let engine = tinyasr_engine.as_ref().unwrap().clone();
+            let samples = segment.samples.clone();
+            let text = tauri::async_runtime::spawn_blocking(move || {
+                let guard = engine.lock().unwrap_or_else(|e| e.into_inner());
+                guard.transcribe(&samples)
+            })
+            .await
+            .map_err(|e| anyhow!("TinyASR transcription task failed on segment {}: {}", i, e))?
+            .map_err(|e| anyhow!("TinyASR transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             let text = engine
                 .transcribe_audio(segment.samples.clone())
@@ -393,7 +531,7 @@ async fn run_retranscription<R: Runtime>(
                 i + 1, processable_count, segment_duration_sec, conf,
                 if trimmed.len() > 80 { let mut end = 80; while !trimmed.is_char_boundary(end) { end -= 1; } &trimmed[..end] } else { trimmed }
             );
-            all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms));
+            all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms, segment_speaker.clone()));
             total_confidence += conf;
         } else {
             debug!("Segment {}/{}: {:.1}s — empty transcription", i + 1, processable_count, segment_duration_sec);
@@ -420,7 +558,11 @@ async fn run_retranscription<R: Runtime>(
     emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
 
     // Create transcript segments with proper timestamps from VAD
-    let segments = create_transcript_segments(&all_transcripts);
+    let triples: Vec<(String, f64, f64)> = all_transcripts
+        .iter()
+        .map(|(t, s, e, _)| (t.clone(), *s, *e))
+        .collect();
+    let segments = create_transcript_segments(&triples);
 
     // Save to database
     let app_state = app
@@ -440,10 +582,10 @@ async fn run_retranscription<R: Runtime>(
         .await
         .map_err(|e| anyhow!("Failed to delete existing transcripts: {}", e))?;
 
-    for segment in &segments {
+    for (segment, (_, _, _, speaker_key)) in segments.iter().zip(all_transcripts.iter()) {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         )
         .bind(&segment.id)
         .bind(&meeting_id)
@@ -452,6 +594,7 @@ async fn run_retranscription<R: Runtime>(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(speaker_key)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -496,6 +639,7 @@ async fn run_retranscription<R: Runtime>(
         segments_count: segments.len(),
         duration_seconds,
         language,
+        diarize_first_used,
     })
 }
 
@@ -721,6 +865,65 @@ async fn get_configured_parakeet_model<R: Runtime>(app: &AppHandle<R>) -> Result
     }
 }
 
+/// Get the configured TinyASR model name from the database
+async fn get_configured_tinyasr_model<R: Runtime>(app: &AppHandle<R>) -> Result<String> {
+    use crate::tinyasr_engine::engine::{find_spec, TINYASR_DEFAULT_MODEL_NAME};
+    debug!("Getting configured TinyASR model from database...");
+
+    let app_state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| {
+            error!("App state not available");
+            anyhow!("App state not available")
+        })?;
+
+    let result: Option<(String, String)> = sqlx::query_as(
+        "SELECT provider, model FROM transcript_settings WHERE id = '1'"
+    )
+    .fetch_optional(app_state.db_manager.pool())
+    .await
+    .map_err(|e| {
+        error!("Failed to query transcript config: {}", e);
+        anyhow!("Failed to query transcript config: {}", e)
+    })?;
+
+    match result {
+        Some((provider, model)) => {
+            info!("Found transcript config: provider={}, model={}", provider, model);
+            if provider == "tinyasr" && find_spec(&model).is_some() {
+                Ok(model)
+            } else {
+                warn!("Configured provider/model is not a known TinyASR model, using default");
+                Ok(TINYASR_DEFAULT_MODEL_NAME.to_string())
+            }
+        }
+        None => {
+            warn!("No transcript config found, using default TinyASR model");
+            Ok(TINYASR_DEFAULT_MODEL_NAME.to_string())
+        }
+    }
+}
+
+/// Resolve the TinyASR model name for a batch job: an explicit, recognized
+/// request wins; otherwise the configured tinyasr model; unknown/absent
+/// values fall back to `tinyasr-it-int8`.
+async fn resolve_tinyasr_model<R: Runtime>(app: &AppHandle<R>, requested: Option<&str>) -> String {
+    use crate::tinyasr_engine::engine::{find_spec, TINYASR_DEFAULT_MODEL_NAME};
+    if let Some(name) = requested {
+        if find_spec(name.trim()).is_some() {
+            return name.trim().to_string();
+        }
+    }
+    let configured = get_configured_tinyasr_model(app)
+        .await
+        .unwrap_or_else(|_| TINYASR_DEFAULT_MODEL_NAME.to_string());
+    if find_spec(&configured).is_some() {
+        configured
+    } else {
+        TINYASR_DEFAULT_MODEL_NAME.to_string()
+    }
+}
+
 /// Write or update metadata.json for retranscription (preserves existing fields, adds retranscribed_at)
 fn write_retranscription_metadata(
     folder: &Path,
@@ -785,6 +988,10 @@ pub async fn start_retranscription_command<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    diarize_first: Option<bool>,
+    diarize_provider: Option<String>,
+    diarize_clustering: Option<String>,
+    diarize_num_speakers: Option<u32>,
 ) -> Result<RetranscriptionStarted, String> {
 
     // Check if retranscription is already in progress (guard will be acquired in start_retranscription)
@@ -804,6 +1011,10 @@ pub async fn start_retranscription_command<R: Runtime>(
             language,
             model,
             provider,
+            diarize_first,
+            diarize_provider,
+            diarize_clustering,
+            diarize_num_speakers,
         )
         .await;
 

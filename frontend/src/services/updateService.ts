@@ -8,6 +8,17 @@
 import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
+import { invoke } from '@tauri-apps/api/core';
+
+// Round 27 (public repo): OpenVerba is distributed from GitHub Releases.
+// No signed updater feed is configured yet, so "Check for Updates" opens the
+// Releases page of the public repository in the browser instead of calling
+// the Tauri updater (which would have no endpoint and fail).
+export const RELEASES_URL = 'https://github.com/studiosynapse/openverba/releases';
+
+export async function openReleasesPage(): Promise<void> {
+  await invoke('open_external_url', { url: RELEASES_URL });
+}
 
 export interface UpdateInfo {
   available: boolean;

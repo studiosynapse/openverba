@@ -1,7 +1,8 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
@@ -95,7 +96,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const { isRecording } = useRecordingState();
 
   const pathname = usePathname();
-  const router = useRouter();
+  const router = useAppNavigate();
 
   useEffect(() => {
     const sync = () => {

@@ -51,7 +51,8 @@ export interface UseImportAudioReturn {
     title: string,
     language?: string | null,
     model?: string | null,
-    provider?: string | null
+    provider?: string | null,
+    opts?: { diarizeFirst?: boolean }
   ) => Promise<void>;
   cancelImport: () => Promise<void>;
   reset: () => void;
@@ -208,7 +209,8 @@ export function useImportAudio({
       title: string,
       language?: string | null,
       model?: string | null,
-      provider?: string | null
+      provider?: string | null,
+      opts?: { diarizeFirst?: boolean }
     ) => {
       isCancelledRef.current = false;
       setStatus('processing');
@@ -226,12 +228,22 @@ export function useImportAudio({
           });
         }
 
+        const diarizeFirst = opts?.diarizeFirst ?? true;
+        const ls = (k: string): string | null => {
+          try { return localStorage.getItem(k); } catch { return null; }
+        };
+        const numRaw = ls('diarizationNumSpeakers');
+        const numParsed = numRaw ? Number.parseInt(numRaw, 10) : NaN;
         await invoke('start_import_audio_command', {
           sourcePath,
           title,
           language: language || null,
           model: model || null,
           provider: provider || null,
+          diarizeFirst,
+          diarizeProvider: diarizeFirst ? ls('diarizationProvider') : null,
+          diarizeClustering: diarizeFirst ? (ls('diarizationClusteringEngine') || 'spherevbx') : null,
+          diarizeNumSpeakers: diarizeFirst && Number.isInteger(numParsed) && numParsed >= 1 && numParsed <= 20 ? numParsed : null,
         });
       } catch (err: any) {
         setStatus('error');

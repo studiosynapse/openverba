@@ -8,7 +8,8 @@ import MainContent from '@/components/MainContent'
 import AnalyticsProvider from '@/components/AnalyticsProvider'
 import { Toaster, toast } from 'sonner'
 import "sonner/dist/styles.css"
-import { useState, useEffect, useCallback } from 'react'
+import { Suspense, useState, useEffect, useCallback } from 'react'
+import { NavigationProgress } from '@/components/NavigationProgress'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -246,6 +247,11 @@ export default function RootLayout({
                             <ImportDialogProvider onOpen={handleOpenImportDialog}>
                               {/* Download progress toast provider - listens for background downloads */}
                               <DownloadProgressToastProvider />
+
+                              {/* Round 26: immediate loading feedback on route changes (top bar + pill) */}
+                              <Suspense fallback={null}>
+                                <NavigationProgress />
+                              </Suspense>
 
                               {/* Show onboarding or main app */}
                               {showOnboarding ? (

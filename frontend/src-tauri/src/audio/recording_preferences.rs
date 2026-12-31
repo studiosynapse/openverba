@@ -233,11 +233,46 @@ async fn normalize_legacy_preferences(prefs: &mut RecordingPreferences) {
 pub fn get_default_recordings_folder() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
-        // Windows: %USERPROFILE%\Music\meetily-recordings
+        // Windows: %USERPROFILE%\Music\openverba-meetings
+        if let Some(music_dir) = dirs::audio_dir() {
+            music_dir.join("openverba-meetings")
+        } else {
+            // Fallback to Documents if Music folder is not available
+            dirs::document_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("openverba-meetings")
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        // macOS: ~/Movies/openverba-meetings
+        if let Some(movies_dir) = dirs::video_dir() {
+            movies_dir.join("openverba-meetings")
+        } else {
+            // Fallback to Documents if Movies folder is not available
+            dirs::document_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("openverba-meetings")
+        }
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        // Linux/Others: ~/Documents/openverba-meetings
+        dirs::document_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("openverba-meetings")
+    }
+}
+
+/// Legacy pre-OpenVerba default recordings folder (kept only to migrate old preferences).
+fn get_legacy_default_recordings_folder() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
         if let Some(music_dir) = dirs::audio_dir() {
             music_dir.join("meetily-recordings")
         } else {
-            // Fallback to Documents if Music folder is not available
             dirs::document_dir()
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("meetily-recordings")
@@ -246,11 +281,9 @@ pub fn get_default_recordings_folder() -> PathBuf {
 
     #[cfg(target_os = "macos")]
     {
-        // macOS: ~/Movies/meetily-recordings
         if let Some(movies_dir) = dirs::video_dir() {
             movies_dir.join("meetily-recordings")
         } else {
-            // Fallback to Documents if Movies folder is not available
             dirs::document_dir()
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("meetily-recordings")
@@ -259,7 +292,6 @@ pub fn get_default_recordings_folder() -> PathBuf {
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        // Linux/Others: ~/Documents/meetily-recordings
         dirs::document_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("meetily-recordings")
@@ -319,6 +351,20 @@ pub async fn load_recording_preferences<R: Runtime>(
         info!("No stored preferences found, using defaults");
         RecordingPreferences::default()
     };
+
+    // Round 24: migrate the old default recordings folder name
+    // (.../meetily-recordings) to the new OpenVerba default (.../openverba-meetings).
+    // User-chosen custom folders are left untouched.
+    if prefs.save_folder == get_legacy_default_recordings_folder() {
+        let new_default = get_default_recordings_folder();
+        info!("Migrating default recordings folder from {:?} to {:?}", prefs.save_folder, new_default);
+        prefs.save_folder = new_default;
+        let migrated = serde_json::to_value(&prefs)?;
+        store.set("preferences", migrated);
+        if let Err(e) = store.save() {
+            warn!("Could not persist migrated recordings folder: {}", e);
+        }
+    }
 
     if prefs.device_selection_version.contains(&0) {
         let previous = serde_json::to_value(&prefs)?;

@@ -9,10 +9,11 @@ import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSummaryModelSizeLabel, getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
+import { DEFAULT_WHISPER_MODEL } from '@/constants/modelDefaults';
 
 const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
 
-type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'cancelled' | 'error';
+type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'cancelled' | 'error' | 'skipped';
 
 interface DownloadState {
   status: DownloadStatus;
@@ -34,7 +35,10 @@ export function DownloadProgressStep() {
     setSummaryModelDownloaded,
     startBackgroundDownloads,
     completeOnboarding,
+    selectedTranscriptionEngine,
+    skipSummaryDownload,
   } = useOnboarding();
+  const isWhisperEngine = selectedTranscriptionEngine === 'whisper';
 
   const [isMac, setIsMac] = useState(false);
 
@@ -82,8 +86,22 @@ export function DownloadProgressStep() {
     }));
 
     try {
-      await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
-      // Progress events will update state
+      if (selectedTranscriptionEngine === 'tinyasr') {
+        await invoke('tinyasr_download_model', { modelName: 'tinyasr-it-int8' });
+        setParakeetState({ status: 'completed', progress: 100, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+        setParakeetDownloaded(true);
+      } else if (selectedTranscriptionEngine === 'cohere') {
+        await invoke('cohere_download_model', { modelName: 'cohere-transcribe-2-nano-int8' });
+        setParakeetState({ status: 'completed', progress: 100, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+        setParakeetDownloaded(true);
+      } else if (isWhisperEngine) {
+        await invoke('whisper_download_model', { modelName: DEFAULT_WHISPER_MODEL });
+        setParakeetState({ status: 'completed', progress: 100, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+        setParakeetDownloaded(true);
+      } else {
+        await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
+        // Progress events will update state
+      }
     } catch (error) {
       console.error('[DownloadProgressStep] Retry failed:', error);
       setParakeetState((prev) => ({
@@ -166,12 +184,58 @@ export function DownloadProgressStep() {
   }, []);
 
   // Start the required transcription model immediately; summary readiness must not block it.
+  // Round 5: honors the engine chosen in SetupOverview (Parakeet default / Whisper).
   useEffect(() => {
     if (parakeetDownloadStartedRef.current) return;
     parakeetDownloadStartedRef.current = true;
 
     if (!parakeetDownloaded) {
       setParakeetState((prev) => ({ ...prev, status: 'downloading' }));
+    }
+
+    if (selectedTranscriptionEngine === 'tinyasr') {
+      invoke('tinyasr_download_model', { modelName: 'tinyasr-it-int8' })
+        .then(() => {
+          setParakeetState({ status: 'completed', progress: 100, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+          setParakeetDownloaded(true);
+        })
+        .catch((error) => {
+          console.error('Failed to start TinyASR download:', error);
+          if (!parakeetDownloaded) {
+            setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
+          }
+        });
+      return;
+    }
+
+    if (selectedTranscriptionEngine === 'cohere') {
+      invoke('cohere_download_model', { modelName: 'cohere-transcribe-2-nano-int8' })
+        .then(() => {
+          setParakeetState({ status: 'completed', progress: 100, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+          setParakeetDownloaded(true);
+        })
+        .catch((error) => {
+          console.error('Failed to start Cohere download:', error);
+          if (!parakeetDownloaded) {
+            setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
+          }
+        });
+      return;
+    }
+
+    if (isWhisperEngine) {
+      invoke('whisper_download_model', { modelName: DEFAULT_WHISPER_MODEL })
+        .then(() => {
+          setParakeetState({ status: 'completed', progress: 100, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+          setParakeetDownloaded(true);
+        })
+        .catch((error) => {
+          console.error('Failed to start Whisper download:', error);
+          if (!parakeetDownloaded) {
+            setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
+          }
+        });
+      return;
     }
 
     startBackgroundDownloads({
@@ -188,11 +252,17 @@ export function DownloadProgressStep() {
   // Start the selected summary model only after the backend recommendation is known.
   useEffect(() => {
     if (summaryDownloadStartedRef.current) return;
+    if (skipSummaryDownload) {
+      // Round 5: user deferred the summary download in the overview step.
+      summaryDownloadStartedRef.current = true;
+      setSummaryState((prev) => ({ ...prev, status: 'skipped' }));
+      return;
+    }
     if (!selectedSummaryModel) return;
     summaryDownloadStartedRef.current = true;
 
     startSummaryDownload();
-  }, [selectedSummaryModel]);
+  }, [selectedSummaryModel, skipSummaryDownload]);
 
   // Listen to Parakeet download progress
   useEffect(() => {
@@ -340,8 +410,20 @@ export function DownloadProgressStep() {
   const handleContinue = async () => {
     // Verify actual model availability (catches state drift)
     try {
-      await invoke('parakeet_init');
-      const actuallyAvailable = await invoke<boolean>('parakeet_has_available_models');
+      const actuallyAvailable = selectedTranscriptionEngine === 'tinyasr'
+        ? await invoke<{ name: string; status: string }[]>('tinyasr_get_available_models')
+            .then((ms) => ms.some((m) => m.name === 'tinyasr-it-int8' && m.status === 'Available'))
+            .catch(() => false)
+        : selectedTranscriptionEngine === 'cohere'
+        ? await invoke<{ status: string }[]>('cohere_get_available_models')
+            .then((ms) => ms.some((m) => m.status === 'Available'))
+            .catch(() => false)
+        : isWhisperEngine
+        ? await invoke<boolean>('whisper_has_available_models')
+        : await (async () => {
+            await invoke('parakeet_init');
+            return invoke<boolean>('parakeet_has_available_models');
+          })();
 
       if (actuallyAvailable && !parakeetDownloaded) {
         console.log('[DownloadProgressStep] Model available but state not updated');
@@ -435,6 +517,9 @@ export function DownloadProgressStep() {
           {state.status === 'cancelled' && (
             <span className="text-sm text-gray-500">Cancelled</span>
           )}
+          {state.status === 'skipped' && (
+            <span className="text-sm text-gray-500">Skipped</span>
+          )}
         </div>
       </div>
 
@@ -491,7 +576,7 @@ export function DownloadProgressStep() {
   return (
     <OnboardingContainer
       title="Getting things ready"
-      description="You can start using Meetily after downloading the Transcription Engine."
+      description="You can start using OpenVerba after downloading the Transcription Engine."
       step={3}
       totalSteps={isMac ? 4 : 3}
     >
@@ -502,7 +587,11 @@ export function DownloadProgressStep() {
             'Transcription Engine',
             <Mic className="w-5 h-5 text-gray-600" />,
             parakeetState,
-            '~670 MB'
+            selectedTranscriptionEngine === 'tinyasr'
+              ? 'TinyASR Zipformer IT (INT8) · ~52 MB'
+              : selectedTranscriptionEngine === 'cohere'
+              ? 'Cohere Transcribe 2 Nano · ~955 MB'
+              : isWhisperEngine ? `Whisper ${DEFAULT_WHISPER_MODEL} · ~1.5 GB` : '~670 MB'
           )}
 
           {renderDownloadCard(

@@ -86,6 +86,9 @@ pub struct ImportResult {
     pub title: String,
     pub segments_count: usize,
     pub duration_seconds: f64,
+    /// Round 18 (additive): true when diarize-first produced the segments.
+    #[serde(default)]
+    pub diarize_first_used: bool,
 }
 
 /// Error during import
@@ -259,6 +262,10 @@ pub async fn start_import<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    diarize_first: Option<bool>,
+    diarize_provider: Option<String>,
+    diarize_clustering: Option<String>,
+    diarize_num_speakers: Option<u32>,
 ) -> Result<ImportResult> {
     // Acquire guard - ensures flag is cleared even on panic/early return
     let _guard = ImportGuard::acquire().map_err(|e| anyhow!(e))?;
@@ -267,6 +274,8 @@ pub async fn start_import<R: Runtime>(
     IMPORT_CANCELLED.store(false, Ordering::SeqCst);
 
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    let use_cohere = provider.as_deref() == Some("cohere");
+    let use_tinyasr = provider.as_deref() == Some("tinyasr");
     let result = run_import(
         app.clone(),
         source_path,
@@ -274,11 +283,21 @@ pub async fn start_import<R: Runtime>(
         language,
         model,
         provider,
+        diarize_first,
+        diarize_provider,
+        diarize_clustering,
+        diarize_num_speakers,
     )
     .await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    if use_cohere {
+        crate::cohere_engine::commands::unload_cohere();
+    } else if use_tinyasr {
+        crate::tinyasr_engine::commands::unload_tinyasr();
+    } else {
+        super::common::unload_engine_after_batch(use_parakeet).await;
+    }
 
     // Guard will automatically clear flag on drop
     // No need for manual: IMPORT_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -291,7 +310,8 @@ pub async fn start_import<R: Runtime>(
                     "meeting_id": res.meeting_id,
                     "title": res.title,
                     "segments_count": res.segments_count,
-                    "duration_seconds": res.duration_seconds
+                    "duration_seconds": res.duration_seconds,
+                    "diarize_first_used": res.diarize_first_used
                 }),
             );
         }
@@ -316,6 +336,10 @@ async fn run_import<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    diarize_first: Option<bool>,
+    diarize_provider: Option<String>,
+    diarize_clustering: Option<String>,
+    diarize_num_speakers: Option<u32>,
 ) -> Result<ImportResult> {
     let source = PathBuf::from(&source_path);
 
@@ -331,6 +355,8 @@ async fn run_import<R: Runtime>(
 
     // Determine which provider to use (default to whisper)
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    let use_cohere = provider.as_deref() == Some("cohere");
+    let use_tinyasr = provider.as_deref() == Some("tinyasr");
 
     emit_progress(&app, "copying", 5, "Creating meeting folder...");
 
@@ -431,6 +457,13 @@ async fn run_import<R: Runtime>(
     // Use VAD to find speech segments
     let app_for_vad = app.clone();
 
+    // Round 18: keep a copy for full-buffer diarization + slice extraction
+    // (the VAD closure below moves `audio_samples`).
+    let audio_keep: Option<Vec<f32>> = if diarize_first.unwrap_or(false) {
+        Some(audio_samples.clone())
+    } else {
+        None
+    };
     let speech_segments = tokio::task::spawn_blocking(move || {
         get_speech_chunks_with_progress(
             &audio_samples,
@@ -500,6 +533,38 @@ async fn run_import<R: Runtime>(
         // Still create the meeting, just with no transcripts
     }
 
+    // Round 18 (opt-in, default OFF): diarize the full buffer BEFORE ASR so
+    // slices can be cut at speaker changes. Any failure falls back to the
+    // plain VAD pipeline below (speaker=None), never losing the transcript.
+    let mut diarize_spans: Option<Vec<crate::diarization::overlap::DiarSpan>> = None;
+    if let Some(samples_for_diarize) = audio_keep.clone().filter(|_| total_segments > 0) {
+        emit_progress(&app, "diarizing", 27, "Recognizing speakers first...");
+        match crate::diarization::commands::diarize_full_buffer(
+            &app,
+            samples_for_diarize,
+            diarize_provider.clone(),
+            diarize_clustering.clone(),
+            diarize_num_speakers,
+        )
+        .await
+        {
+            Ok(outcome) if !outcome.spans.is_empty() => {
+                info!(
+                    "diarize_first outcome=ok spans={} clustering={} provider={}",
+                    outcome.spans.len(), outcome.clustering_used, outcome.provider_used
+                );
+                diarize_spans = Some(outcome.spans);
+            }
+            Ok(_) => {
+                warn!("diarize_first outcome=fallback reason=zero_spans (plain VAD pipeline)");
+            }
+            Err(e) => {
+                warn!("diarize_first outcome=fallback reason=error error={} (plain VAD pipeline)", e);
+            }
+        }
+    }
+    let diarize_first_used = diarize_spans.is_some();
+
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
         let _ = std::fs::remove_dir_all(&meeting_folder);
@@ -509,7 +574,7 @@ async fn run_import<R: Runtime>(
     emit_progress(&app, "transcribing", 30, "Loading transcription engine...");
 
     // Initialize the appropriate engine
-    let whisper_engine = if !use_parakeet && total_segments > 0 {
+    let whisper_engine = if !use_parakeet && !use_cohere && !use_tinyasr && total_segments > 0 {
         Some(get_or_init_whisper(&app, model.as_deref()).await?)
     } else {
         None
@@ -519,37 +584,87 @@ async fn run_import<R: Runtime>(
     } else {
         None
     };
+    let cohere_engine = if use_cohere && total_segments > 0 {
+        Some(
+            crate::cohere_engine::commands::get_or_init_cohere(&app, language.as_deref())
+                .map_err(|e| anyhow!("Failed to initialize Cohere engine: {}", e))?,
+        )
+    } else {
+        None
+    };
+    let tinyasr_engine = if use_tinyasr && total_segments > 0 {
+        // TinyASR is per-language by model (IT/EN); the dialog language is ignored.
+        let tinyasr_model = resolve_tinyasr_model(&app, model.as_deref()).await;
+        Some(
+            crate::tinyasr_engine::commands::get_or_init_tinyasr(&app, &tinyasr_model)
+                .map_err(|e| anyhow!("Failed to initialize TinyASR engine: {}", e))?,
+        )
+    } else {
+        None
+    };
 
     // Split very long segments at silence boundaries for better transcription quality.
     // Hard cuts at arbitrary sample positions lose words at boundaries. Instead, scan
     // for the lowest-energy window near the target split point and cut there.
     const MAX_SEGMENT_SAMPLES: usize = 25 * 16000; // 25 seconds at 16kHz
 
-    let mut processable_segments: Vec<crate::audio::vad::SpeechSegment> = Vec::new();
-    for segment in &speech_segments {
-        if segment.samples.len() > MAX_SEGMENT_SAMPLES {
-            debug!(
-                "Splitting large segment ({:.0}ms, {} samples) at silence boundaries",
-                segment.end_timestamp_ms - segment.start_timestamp_ms,
-                segment.samples.len()
-            );
+    // Round 18: with diarize-first, processable items are homogeneous slices
+    // (VAD x diarization intersection, see audio::diarize_first); otherwise
+    // the original VAD segments with speaker=None (behavior unchanged).
+    let mut processable_segments: Vec<(crate::audio::vad::SpeechSegment, Option<String>)> = Vec::new();
+    if let Some(spans) = &diarize_spans {
+        let vad_intervals: Vec<(f64, f64)> = speech_segments
+            .iter()
+            .map(|s| (s.start_timestamp_ms / 1000.0, s.end_timestamp_ms / 1000.0))
+            .collect();
+        let slices = crate::audio::diarize_first::build_slices(&vad_intervals, spans);
+        info!("diarize_first slices={} from {} VAD segments", slices.len(), total_segments);
+        let buffer: &[f32] = audio_keep.as_deref().unwrap_or(&[]);
+        for slice in &slices {
+            let start_sample = ((slice.start_s * 16000.0).round() as usize).min(buffer.len());
+            let end_sample = ((slice.end_s * 16000.0).round() as usize).min(buffer.len());
+            if end_sample <= start_sample {
+                continue;
+            }
+            let seg = crate::audio::vad::SpeechSegment {
+                samples: buffer[start_sample..end_sample].to_vec(),
+                start_timestamp_ms: slice.start_s * 1000.0,
+                end_timestamp_ms: slice.end_s * 1000.0,
+                confidence: 0.0,
+            };
+            if seg.samples.len() > MAX_SEGMENT_SAMPLES {
+                for piece in split_segment_at_silence(&seg, MAX_SEGMENT_SAMPLES) {
+                    processable_segments.push((piece, slice.speaker.clone()));
+                }
+            } else {
+                processable_segments.push((seg, slice.speaker.clone()));
+            }
+        }
+    } else {
+        for segment in &speech_segments {
+            if segment.samples.len() > MAX_SEGMENT_SAMPLES {
+                debug!(
+                    "Splitting large segment ({:.0}ms, {} samples) at silence boundaries",
+                    segment.end_timestamp_ms - segment.start_timestamp_ms,
+                    segment.samples.len()
+                );
 
-            let sub_segments = split_segment_at_silence(segment, MAX_SEGMENT_SAMPLES);
-            debug!("Split into {} sub-segments", sub_segments.len());
-            processable_segments.extend(sub_segments);
-        } else {
-            processable_segments.push(segment.clone());
+                let sub_segments = split_segment_at_silence(segment, MAX_SEGMENT_SAMPLES);
+                debug!("Split into {} sub-segments", sub_segments.len());
+                processable_segments.extend(sub_segments.into_iter().map(|s| (s, None)));
+            } else {
+                processable_segments.push((segment.clone(), None));
+            }
         }
     }
-
     let processable_count = processable_segments.len();
     info!("Processing {} segments (after splitting)", processable_count);
 
     // Process each speech segment
-    let mut all_transcripts: Vec<(String, f64, f64)> = Vec::new();
+    let mut all_transcripts: Vec<(String, f64, f64, Option<String>)> = Vec::new();
     let mut total_confidence = 0.0f32;
 
-    for (i, segment) in processable_segments.iter().enumerate() {
+    for (i, (segment, segment_speaker)) in processable_segments.iter().enumerate() {
         if IMPORT_CANCELLED.load(Ordering::SeqCst) {
             let _ = std::fs::remove_dir_all(&meeting_folder);
             return Err(anyhow!("Import cancelled"));
@@ -580,7 +695,29 @@ async fn run_import<R: Runtime>(
         }
 
         // Transcribe
-        let (text, conf) = if use_parakeet {
+        let (text, conf) = if use_cohere {
+            let engine = cohere_engine.as_ref().unwrap().clone();
+            let samples = segment.samples.clone();
+            let text = tauri::async_runtime::spawn_blocking(move || {
+                let guard = engine.lock().unwrap_or_else(|e| e.into_inner());
+                guard.transcribe(&samples)
+            })
+            .await
+            .map_err(|e| anyhow!("Cohere transcription task failed on segment {}: {}", i, e))?
+            .map_err(|e| anyhow!("Cohere transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_tinyasr {
+            let engine = tinyasr_engine.as_ref().unwrap().clone();
+            let samples = segment.samples.clone();
+            let text = tauri::async_runtime::spawn_blocking(move || {
+                let guard = engine.lock().unwrap_or_else(|e| e.into_inner());
+                guard.transcribe(&samples)
+            })
+            .await
+            .map_err(|e| anyhow!("TinyASR transcription task failed on segment {}: {}", i, e))?
+            .map_err(|e| anyhow!("TinyASR transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             let text = engine
                 .transcribe_audio(segment.samples.clone())
@@ -603,7 +740,7 @@ async fn run_import<R: Runtime>(
                 i + 1, processable_count, segment_duration_sec, conf,
                 if trimmed.len() > 80 { let mut end = 80; while !trimmed.is_char_boundary(end) { end -= 1; } &trimmed[..end] } else { trimmed }
             );
-            all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms));
+            all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms, segment_speaker.clone()));
             total_confidence += conf;
         } else {
             debug!("Segment {}/{}: {:.1}s — empty transcription", i + 1, processable_count, segment_duration_sec);
@@ -631,7 +768,12 @@ async fn run_import<R: Runtime>(
     emit_progress(&app, "saving", 85, "Creating meeting...");
 
     // Create transcript segments
-    let segments = create_transcript_segments(&all_transcripts);
+    let triples: Vec<(String, f64, f64)> = all_transcripts
+        .iter()
+        .map(|(t, s, e, _)| (t.clone(), *s, *e))
+        .collect();
+    let segments = create_transcript_segments(&triples);
+    let speakers: Vec<Option<String>> = all_transcripts.iter().map(|(_, _, _, sp)| sp.clone()).collect();
 
     // Save to database
     let app_state = app
@@ -642,6 +784,7 @@ async fn run_import<R: Runtime>(
         app_state.db_manager.pool(),
         &title,
         &segments,
+        &speakers,
         meeting_folder.to_string_lossy().to_string(),
     )
     .await?;
@@ -671,6 +814,7 @@ async fn run_import<R: Runtime>(
         title,
         segments_count: segments.len(),
         duration_seconds,
+        diarize_first_used,
     })
 }
 
@@ -692,6 +836,7 @@ async fn create_meeting_with_transcripts(
     pool: &sqlx::SqlitePool,
     title: &str,
     segments: &[TranscriptSegment],
+    speakers: &[Option<String>],
     folder_path: String,
 ) -> Result<String> {
     let meeting_id = format!("meeting-{}", Uuid::new_v4());
@@ -717,11 +862,12 @@ async fn create_meeting_with_transcripts(
     .await
     .map_err(|e| anyhow!("Failed to create meeting: {}", e))?;
 
-    // Insert transcripts
-    for segment in segments {
+    // Insert transcripts (round 18: speaker key from diarize-first slices,
+    // NULL on the plain VAD path — identical to previous behavior)
+    for (segment, speaker_key) in segments.iter().zip(speakers.iter()) {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&segment.id)
         .bind(&meeting_id)
@@ -730,6 +876,7 @@ async fn create_meeting_with_transcripts(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(speaker_key)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -857,22 +1004,47 @@ async fn get_configured_model<R: Runtime>(app: &AppHandle<R>, provider_type: &st
         Some((provider, model)) => {
             if (provider_type == "whisper" && (provider == "localWhisper" || provider == "whisper"))
                 || (provider_type == "parakeet" && provider == "parakeet")
+                || (provider_type == "cohere" && provider == "cohere")
+                || (provider_type == "tinyasr" && provider == "tinyasr")
             {
                 Ok(model)
             } else {
                 // Return default model for the requested type
-                Ok(if provider_type == "parakeet" {
-                    DEFAULT_PARAKEET_MODEL.to_string()
-                } else {
-                    DEFAULT_WHISPER_MODEL.to_string()
+                Ok(match provider_type {
+                    "parakeet" => DEFAULT_PARAKEET_MODEL.to_string(),
+                    "cohere" => crate::cohere_engine::engine::COHERE_MODEL_NAME.to_string(),
+                    "tinyasr" => crate::tinyasr_engine::engine::TINYASR_DEFAULT_MODEL_NAME.to_string(),
+                    _ => DEFAULT_WHISPER_MODEL.to_string(),
                 })
             }
         }
-        None => Ok(if provider_type == "parakeet" {
-            DEFAULT_PARAKEET_MODEL.to_string()
-        } else {
-            DEFAULT_WHISPER_MODEL.to_string()
+        None => Ok(match provider_type {
+            "parakeet" => DEFAULT_PARAKEET_MODEL.to_string(),
+            "cohere" => crate::cohere_engine::engine::COHERE_MODEL_NAME.to_string(),
+            "tinyasr" => crate::tinyasr_engine::engine::TINYASR_DEFAULT_MODEL_NAME.to_string(),
+            _ => DEFAULT_WHISPER_MODEL.to_string(),
         }),
+    }
+}
+
+/// Resolve the TinyASR model name for a batch job: an explicit, recognized
+/// request wins; otherwise the configured tinyasr model; unknown/absent
+/// values fall back to `tinyasr-it-int8`. The dialog language is ignored
+/// (TinyASR is per-language by model).
+async fn resolve_tinyasr_model<R: Runtime>(app: &AppHandle<R>, requested: Option<&str>) -> String {
+    use crate::tinyasr_engine::engine::{find_spec, TINYASR_DEFAULT_MODEL_NAME};
+    if let Some(name) = requested {
+        if find_spec(name.trim()).is_some() {
+            return name.trim().to_string();
+        }
+    }
+    let configured = get_configured_model(app, "tinyasr")
+        .await
+        .unwrap_or_else(|_| TINYASR_DEFAULT_MODEL_NAME.to_string());
+    if find_spec(&configured).is_some() {
+        configured
+    } else {
+        TINYASR_DEFAULT_MODEL_NAME.to_string()
     }
 }
 
@@ -969,6 +1141,10 @@ pub async fn start_import_audio_command<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    diarize_first: Option<bool>,
+    diarize_provider: Option<String>,
+    diarize_clustering: Option<String>,
+    diarize_num_speakers: Option<u32>,
 ) -> Result<ImportStarted, String> {
     // Check if import is already in progress (guard will be acquired in start_import)
     if IMPORT_IN_PROGRESS.load(Ordering::SeqCst) {
@@ -977,7 +1153,7 @@ pub async fn start_import_audio_command<R: Runtime>(
 
     // Spawn import in background
     tauri::async_runtime::spawn(async move {
-        let result = start_import(app, source_path, title, language, model, provider).await;
+        let result = start_import(app, source_path, title, language, model, provider, diarize_first, diarize_provider, diarize_clustering, diarize_num_speakers).await;
 
         if let Err(e) = result {
             error!("Import failed: {}", e);

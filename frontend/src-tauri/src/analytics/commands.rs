@@ -8,10 +8,15 @@ static ANALYTICS_CLIENT: std::sync::Mutex<Option<Arc<AnalyticsClient>>> = std::s
 
 #[command]
 pub async fn init_analytics() -> Result<(), String> {
+    // Round 27 (public repo): OpenVerba ships without analytics.
+    // The upstream PostHog project key has been removed and the client is left
+    // unconfigured: `AnalyticsClient::new` creates no client when `enabled`
+    // is false or the key is empty, so every track/identify call is a no-op
+    // and nothing is sent anywhere. The UI shows a static privacy notice.
     let config = AnalyticsConfig {
-        api_key: "phc_ohznXPkRSJYWmrfez9mYxtXv5U5Nekq3iiUts87dJfcr".to_string(),
-        host: Some("https://us.i.posthog.com".to_string()),
-        enabled: true,
+        api_key: String::new(),
+        host: None,
+        enabled: false,
     };
     
     let client = Arc::new(AnalyticsClient::new(config).await);

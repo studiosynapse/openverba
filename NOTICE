@@ -1,0 +1,103 @@
+NOTICE — OpenVerba
+====================================================================================
+
+OpenVerba is based on Meetily by Zackriya Solutions, used under the MIT License
+(see LICENSE.md in this repository, which keeps the original upstream copyright
+notice and adds the copyright notice for the OpenVerba modifications).
+This product is not endorsed by or affiliated with the upstream project.
+
+Copyright (c) 2026 Studio Synapse (OpenVerba modifications).
+
+MIT License
+
+Copyright (c) 2024 Zackriya Solutions
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in the
+Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
+OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------------
+Third-party components (summary)
+------------------------------------------------------------------------------------
+
+Rust dependencies (per Cargo.lock): predominantly MIT / Apache-2.0 (dual-licensed),
+BSD, Zlib, Unicode-3.0, ISC, Unlicense. MPL-2.0 components (file-level weak copyleft):
+the symphonia family (audio decoding) and cssparser/selectors/colored/dtoa-short/
+option-ext — those files remain under MPL-2.0; sources for those components are
+available from their respective upstreams. r-efi is used under its MIT/Apache-2.0
+option. Git dependencies at pinned revisions: cidre (MIT, Yury Korolev), silero-rs
+(MIT, Emotech Ltd), ffmpeg-sidecar (MIT, Nathan Babcock).
+
+npm dependencies (per pnpm-lock.yaml): predominantly MIT/ISC/Apache-2.0/BSD.
+caniuse-lite browser data is CC-BY-4.0 (Mozilla / caniuse contributors).
+
+ONNX Runtime (via the `ort` crate, dynamically loaded) is MIT-licensed
+(https://github.com/microsoft/onnxruntime).
+
+FFmpeg: if downloaded at runtime by ffmpeg-sidecar, it is used under its own license
+(which depends on the build configuration of the downloaded binary, typically LGPL;
+see https://ffmpeg.org/legal.html). [To be confirmed against the exact binary/build
+before release.]
+
+------------------------------------------------------------------------------------
+Models downloaded at runtime (weights are NOT distributed by this project)
+------------------------------------------------------------------------------------
+
+Speaker diarization (added by this fork, offline post-processing):
+
+- pyannote segmentation 3.0, ONNX conversion distributed by k2-fsa (sherpa-onnx):
+  MIT License, Copyright (c) 2022 CNRS (LICENSE file inside the release tarball).
+  SHA-256 (model.onnx): 220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079
+- NVIDIA TitaNet-Small speaker embedding, ONNX conversion distributed by k2-fsa
+  (sherpa-onnx release "speaker-recongition-models"), downloaded at runtime and
+  verified by pinned SHA-256:
+  ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e
+  Attribution (prudential, dual): the NVIDIA NGC model card states the model is
+  covered by the license of the NVIDIA NeMo Toolkit (Apache-2.0); the Hugging Face
+  card of the sibling TitaNet-Large model declares CC-BY-4.0. This project includes
+  both attributions pending legal review; weights are fetched by the user directly
+  from the upstream release and are not redistributed by this project.
+  Fallback model if legal review requires it: WeSpeaker ResNet34-LM (CC-BY-4.0,
+  wespeaker_en_voxceleb_resnet34_LM.onnx, SHA-256
+  ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b).
+
+Existing runtime models (Whisper / Parakeet) are downloaded by the app from their
+upstream sources under their own licenses and are not redistributed by this project.
+
+Cohere Transcribe 2 Nano (batch ASR provider added by this fork): sherpa-onnx
+package distributed by csukuangfj (Apache-2.0; pinned SHA-256 in
+cohere_engine/engine.rs), downloaded at runtime, weights not redistributed
+by this project. sherpa-onnx itself is Apache-2.0 (k2-fsa).
+
+TinyASR Zipformer (batch ASR provider in OpenVerba): sherpa-onnx
+packages `sherpa-onnx-tiny-asr-zipformer-it-int8` and
+`sherpa-onnx-tiny-asr-zipformer-en-int8` distributed by k2-fsa/sherpa-onnx
+releases (pinned SHA-256 in tinyasr_engine/engine.rs), downloaded at runtime,
+weights not redistributed by this project. The upstream model card
+TelegramMessenger/TinyASR on Hugging Face declares Apache-2.0 (updated
+29-12-2026), with attribution to Telegram; note: the LICENSE file inside the
+sherpa export package still carries GPL-3.0 (copied before the upstream license
+change) — discrepancy to be clarified in legal review before release.
+
+------------------------------------------------------------------------------------
+Trademarks
+------------------------------------------------------------------------------------
+
+"Meetily" is a trademark/identifier of its upstream owner (Zackriya Solutions).
+OpenVerba is a renamed fork: remaining uses of the name "Meetily" in this
+repository are factual historical attribution or functional identifiers (model
+download sources, legacy-profile detection), not product branding, and do NOT
+imply endorsement. This notice does not grant any trademark rights.

@@ -41,7 +41,10 @@ pub mod api;
 pub mod audio;
 pub mod config;
 pub mod console_utils;
+pub mod cohere_engine;
+pub mod tinyasr_engine;
 pub mod database;
+pub mod diarization;
 pub mod doodle;
 pub mod notifications;
 pub mod ollama;
@@ -571,7 +574,9 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_log::Builder::new().skip_logger().build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        // Round 27: the Tauri updater plugin is intentionally not registered in
+        // OpenVerba. "Check for Updates" opens the GitHub Releases page; the
+        // plugin requires an upstream-shaped config and a signing key we do not have.
         .plugin(tauri_plugin_process::init())
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
@@ -581,14 +586,18 @@ pub fn run() {
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .setup(|_app| {
             let verbose = cfg!(debug_assertions)
-                || std::env::var("MEETILY_DEBUG_LOG")
+                || std::env::var("OPENVERBA_DEBUG_LOG")
                     .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-                    .unwrap_or(false);
+                    .unwrap_or_else(|_| {
+                        std::env::var("MEETILY_DEBUG_LOG")
+                            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+                            .unwrap_or(false)
+                    });
             let app_data_dir = _app.path().app_data_dir().ok();
             match split_startup_logger(_app.handle(), app_data_dir, verbose) {
                 Ok(((level, logger), persistent)) => {
                     if tauri_plugin_log::attach_logger(level, logger).is_err() || !persistent {
-                        eprintln!("Meetily logging is unavailable or degraded.");
+                        eprintln!("OpenVerba logging is unavailable or degraded.");
                     }
                 }
                 Err(_) => eprintln!("Meetily logging is unavailable or degraded."),
@@ -945,6 +954,16 @@ pub fn run() {
             audio::retranscription::start_retranscription_command,
             audio::retranscription::cancel_retranscription_command,
             audio::retranscription::is_retranscription_in_progress_command,
+            // Offline diarization (additive, post-stop)
+            diarization::commands::diarize_meeting,
+            diarization::commands::get_speaker_labels,
+            diarization::commands::rename_speaker,
+            // Cohere Transcribe 2 Nano model management (additive, round 9)
+            cohere_engine::commands::cohere_get_available_models,
+            cohere_engine::commands::cohere_download_model,
+            // TinyASR Zipformer IT/EN model management (additive, round 21)
+            tinyasr_engine::commands::tinyasr_get_available_models,
+            tinyasr_engine::commands::tinyasr_download_model,
             // Import audio commands
             audio::import::select_and_validate_audio_command,
             audio::import::validate_audio_file_command,

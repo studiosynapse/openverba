@@ -1,13 +1,13 @@
 "use client";
 
 import { useSidebar } from "@/components/Sidebar/SidebarProvider";
-import { useRouter } from "next/navigation"
+import { useAppNavigate } from "@/hooks/useAppNavigate";
 
 
 
 
 export const useNavigation = (meetingId: string, meetingTitle: string) => {
-    const router = useRouter();
+    const router = useAppNavigate();
     const { setCurrentMeeting } = useSidebar();
 
     const handleNavigation = () => {
@@ -17,4 +17,3 @@ export const useNavigation = (meetingId: string, meetingTitle: string) => {
 
     return handleNavigation;
 };
-

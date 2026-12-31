@@ -1,10 +1,12 @@
 'use client'
 
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { useUpdateCheck } from '@/hooks/useUpdateCheck';
-import { UpdateInfo } from '@/services/updateService';
-import { UpdateDialog } from './UpdateDialog';
-import { setUpdateDialogCallback, showUpdateNotification } from './UpdateNotification';
+import React, { createContext, useContext, useCallback, useEffect } from 'react';
+import { UpdateInfo, openReleasesPage } from '@/services/updateService';
+
+// Round 27 (public repo): OpenVerba has no signed updater feed yet.
+// The previous background Tauri-updater check (which had no endpoint and
+// failed on every start) is gone: the tray item "Check for Updates" and the
+// About button open the GitHub Releases page in the browser.
 
 interface UpdateCheckContextType {
   updateInfo: UpdateInfo | null;
@@ -16,34 +18,23 @@ interface UpdateCheckContextType {
 const UpdateCheckContext = createContext<UpdateCheckContextType | undefined>(undefined);
 
 export function UpdateCheckProvider({ children }: { children: React.ReactNode }) {
-  const [showDialog, setShowDialog] = useState(false);
-
-  const handleShowDialog = useCallback(() => {
-    setShowDialog(true);
+  const checkForUpdates = useCallback(async () => {
+    try {
+      await openReleasesPage();
+    } catch (error) {
+      console.error('Failed to open releases page:', error);
+    }
   }, []);
 
-  const { updateInfo, isChecking, checkForUpdates } = useUpdateCheck({
-    checkOnMount: true,
-    showNotification: true,
-    onUpdateAvailable: (info) => {
-      // Show notification, dialog will be shown when user clicks notification
-      showUpdateNotification(info, handleShowDialog);
-    },
-  });
-
-  useEffect(() => {
-    // Register the callback so UpdateNotification can trigger the dialog
-    setUpdateDialogCallback(handleShowDialog);
-    return () => {
-      setUpdateDialogCallback(() => {});
-    };
-  }, [handleShowDialog]);
+  const showUpdateDialog = useCallback(() => {
+    // No in-app updater dialog anymore; updates live on GitHub Releases.
+    checkForUpdates();
+  }, [checkForUpdates]);
 
   // Listen for tray menu events
   useEffect(() => {
     const handleTrayCheck = () => {
-      checkForUpdates(true); // Force check from tray
-      setShowDialog(true);
+      checkForUpdates();
     };
 
     window.addEventListener('check-updates-from-tray', handleTrayCheck);
@@ -53,18 +44,13 @@ export function UpdateCheckProvider({ children }: { children: React.ReactNode })
   return (
     <UpdateCheckContext.Provider
       value={{
-        updateInfo,
-        isChecking,
+        updateInfo: null,
+        isChecking: false,
         checkForUpdates,
-        showUpdateDialog: handleShowDialog,
+        showUpdateDialog,
       }}
     >
       {children}
-      <UpdateDialog
-        open={showDialog}
-        onOpenChange={setShowDialog}
-        updateInfo={updateInfo}
-      />
     </UpdateCheckContext.Provider>
   );
 }

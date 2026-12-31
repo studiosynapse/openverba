@@ -23,6 +23,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import Analytics from '@/lib/analytics';
+import { ModelGuide } from '../ModelGuide';
 
 interface RetranscribeDialogProps {
   open: boolean;
@@ -63,6 +64,8 @@ export function RetranscribeDialog({
   const [progress, setProgress] = useState<RetranscriptionProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedLang, setSelectedLang] = useState(selectedLanguage || 'auto');
+  // Round 18: opt-in diarize-first (session-only, default OFF).
+  const [diarizeFirst, setDiarizeFirst] = useState(true);
 
   // Use centralized model fetching hook
   const {
@@ -72,7 +75,9 @@ export function RetranscribeDialog({
     loadingModels,
     fetchModels,
     resetSelection,
+    downloadModelForOption,
   } = useTranscriptionModels(transcriptModelConfig);
+  const [downloadingModel, setDownloadingModel] = useState(false);
 
   // Stable refs for callbacks to avoid listener re-registration
   const onCompleteRef = useRef(onComplete);
@@ -93,12 +98,27 @@ export function RetranscribeDialog({
     return availableModels.find(m => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModelDetails?.provider === 'parakeet';
+  const isTinyAsrModel = selectedModelDetails?.provider === 'tinyasr';
+  const selectedModelDownloaded = !!selectedModelDetails?.downloaded;
+
+  const handleDownloadSelectedModel = async () => {
+    if (!selectedModelDetails || downloadingModel) return;
+    setDownloadingModel(true);
+    try {
+      await downloadModelForOption(selectedModelDetails);
+      toast.success(`${selectedModelDetails.displayName} downloaded`);
+    } catch (err) {
+      toast.error('Model download failed', { description: String(err) });
+    } finally {
+      setDownloadingModel(false);
+    }
+  };
 
   useEffect(() => {
-    if (isParakeetModel && selectedLang !== 'auto') {
+    if ((isParakeetModel || isTinyAsrModel) && selectedLang !== 'auto') {
       setSelectedLang('auto');
     }
-  }, [isParakeetModel, selectedLang]);
+  }, [isParakeetModel, isTinyAsrModel, selectedLang]);
 
   // Reset state only when dialog transitions from closed to open
   // This prevents re-initialization when config changes while dialog is already open
@@ -207,19 +227,28 @@ export function RetranscribeDialog({
     setProgress(null);
 
     try {
-      const languageToSend = isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang;
+      const languageToSend = isParakeetModel || isTinyAsrModel ? null : selectedLang === 'auto' ? null : selectedLang;
       await Analytics.track('enhance_transcript_started', {
-        language: isParakeetModel ? 'auto' : (selectedLang === 'auto' ? 'auto' : selectedLang),
+        language: isParakeetModel || isTinyAsrModel ? 'auto' : (selectedLang === 'auto' ? 'auto' : selectedLang),
         model_provider: selectedModelDetails?.provider || '',
         model_name: selectedModelDetails?.name || ''
       });
 
+      const ls = (k: string): string | null => {
+        try { return localStorage.getItem(k); } catch { return null; }
+      };
+      const numRaw = ls('diarizationNumSpeakers');
+      const numParsed = numRaw ? Number.parseInt(numRaw, 10) : NaN;
       await invoke('start_retranscription_command', {
         meetingId,
         meetingFolderPath,
         language: languageToSend,
         model: selectedModelDetails?.name || null,
         provider: selectedModelDetails?.provider || null,
+        diarizeFirst,
+        diarizeProvider: diarizeFirst ? ls('diarizationProvider') : null,
+        diarizeClustering: diarizeFirst ? (ls('diarizationClusteringEngine') || 'spherevbx') : null,
+        diarizeNumSpeakers: diarizeFirst && Number.isInteger(numParsed) && numParsed >= 1 && numParsed <= 20 ? numParsed : null,
       });
     } catch (err: any) {
       setIsProcessing(false);
@@ -267,7 +296,7 @@ export function RetranscribeDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-[450px]"
+        className="w-[calc(100vw-2rem)] max-w-[450px] max-h-[90vh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0"
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
       >
@@ -299,16 +328,16 @@ export function RetranscribeDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <div className="space-y-4 py-4 min-w-0 w-full">
           {!isProcessing && !error && (
-            !isParakeetModel ? (
+            !isParakeetModel && !isTinyAsrModel ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <Globe className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">Language</span>
                 </div>
                 <Select value={selectedLang} onValueChange={setSelectedLang}>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger className="w-full min-w-0 overflow-hidden [&>span]:truncate [&>span]:min-w-0">
                     <SelectValue placeholder="Select language" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60">
@@ -330,7 +359,9 @@ export function RetranscribeDialog({
                   <span className="text-sm font-medium">Language</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Language selection isn't supported for Parakeet. It always uses automatic detection.
+                  {isTinyAsrModel
+                    ? 'For TinyASR the language is the one of the selected model (IT/EN).'
+                    : "Language selection isn't supported for Parakeet. It always uses automatic detection."}
                 </p>
               </div>
             )
@@ -343,19 +374,57 @@ export function RetranscribeDialog({
                 <span className="text-sm font-medium">Model</span>
               </div>
               <Select value={selectedModelKey} onValueChange={setSelectedModelKey} disabled={loadingModels}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="w-full min-w-0 overflow-hidden [&>span]:truncate [&>span]:min-w-0">
                   <SelectValue placeholder={loadingModels ? "Loading models..." : "Select model"} />
                 </SelectTrigger>
                 <SelectContent>
                   {availableModels.map((model) => (
                     <SelectItem key={`${model.provider}:${model.name}`} value={`${model.provider}:${model.name}`}>
                       {model.displayName} ({Math.round(model.size_mb)} MB)
+                      {model.downloaded ? '' : ' · Download required'}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {selectedModelDetails && !selectedModelDownloaded && (
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDownloadSelectedModel}
+                    disabled={downloadingModel || selectedModelDetails.status === 'downloading'}
+                  >
+                    {downloadingModel || selectedModelDetails.status === 'downloading' ? (
+                      <><Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> Downloading…</>
+                    ) : (
+                      <>Download {Math.round(selectedModelDetails.size_mb)} MB</>
+                    )}
+                  </Button>
+                  <span className="text-xs text-muted-foreground">Retranscription unlocks once downloaded</span>
+                </div>
+              )}
               <p className="text-xs text-muted-foreground">
                 Choose a transcription model
+              </p>
+            </div>
+          )}
+
+          {!isProcessing && !error && <ModelGuide />}
+
+          {!isProcessing && !error && (
+            <div className="space-y-1 min-w-0">
+              <label className="flex items-start gap-2 text-sm min-w-0 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={diarizeFirst}
+                  onChange={(e) => setDiarizeFirst(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 flex-shrink-0 accent-blue-600"
+                />
+                <span className="min-w-0">Diarize before transcription (per-speaker segments)</span>
+              </label>
+              <p className="text-xs text-muted-foreground pl-6">
+                Import/Retranscription only (live recording is not affected): cuts the audio at speaker changes before
+                ASR. Slower (double processing). Uses the provider/clustering from the current Speakers settings.
               </p>
             </div>
           )}
@@ -387,7 +456,7 @@ export function RetranscribeDialog({
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="min-w-0 flex-wrap gap-2">
           {!isProcessing && !error && (
             <>
               <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -396,7 +465,8 @@ export function RetranscribeDialog({
               <Button
                 onClick={handleStartRetranscription}
                 className="bg-blue-600 hover:bg-blue-700"
-                disabled={!meetingFolderPath}
+                disabled={!meetingFolderPath || !selectedModelDownloaded}
+                title={!selectedModelDownloaded ? 'Download the selected model first' : undefined}
               >
                 <RefreshCw className="h-4 w-4 mr-2" />
                 Start Retranscription

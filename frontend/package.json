@@ -1,5 +1,5 @@
 {
-    "name": "meetily",
+    "name": "openverba",
     "version": "0.5.1",
     "private": true,
     "main": "electron/main.js",

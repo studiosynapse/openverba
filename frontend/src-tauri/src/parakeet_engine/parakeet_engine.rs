@@ -110,13 +110,6 @@ const PARAKEET_V3_ARTIFACTS: &[ArtifactSpec] = &[
     ArtifactSpec { filename: "vocab.txt", exact_bytes: 93_939 },
 ];
 
-const PARAKEET_V2_ARTIFACTS: &[ArtifactSpec] = &[
-    ArtifactSpec { filename: "encoder-model.int8.onnx", exact_bytes: 652_184_014 },
-    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", exact_bytes: 8_998_286 },
-    ArtifactSpec { filename: "nemo128.onnx", exact_bytes: 139_764 },
-    ArtifactSpec { filename: "vocab.txt", exact_bytes: 9_384 },
-];
-
 const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
     ModelSpec {
         name: "parakeet-tdt-0.6b-v3-int8",
@@ -126,15 +119,6 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
         description: "Real time on M4 Max, latest version with int8 quantization",
         source_base_url: "https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v3-onnx-bucket/resolve",
         artifacts: PARAKEET_V3_ARTIFACTS,
-    },
-    ModelSpec {
-        name: "parakeet-tdt-0.6b-v2-int8",
-        size_mb: 661,
-        quantization: QuantizationType::Int8,
-        speed: "Fast (v2)",
-        description: "Previous version with int8 quantization, good balance of speed and accuracy",
-        source_base_url: "https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v2-onnx-bucket/resolve",
-        artifacts: PARAKEET_V2_ARTIFACTS,
     },
 ];
 

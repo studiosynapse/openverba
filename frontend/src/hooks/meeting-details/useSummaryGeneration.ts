@@ -442,9 +442,18 @@ export function useSummaryGeneration({
       return `[${Math.floor(totalSecs / 60).toString().padStart(2, '0')}:${(totalSecs % 60).toString().padStart(2, '0')}]`;
     };
 
+    // Round 17: include the resolved speaker label (backend overlay already
+    // maps speaker_XX to the user's display name when one is set).
+    const speakerPrefix = (speaker?: string): string => {
+      if (!speaker) return '';
+      const m = /^speaker_(\d+)$/.exec(speaker);
+      const label = m ? `Speaker ${parseInt(m[1], 10) + 1}` : speaker;
+      return `${label}: `;
+    };
+
     return {
       transcriptText: allTranscripts
-        .map((transcript) => `${formatTime(transcript.audio_start_time, transcript.timestamp)} ${transcript.text}`)
+        .map((transcript) => `${formatTime(transcript.audio_start_time, transcript.timestamp)} ${speakerPrefix(transcript.speaker)}${transcript.text}`)
         .join('\n'),
       transcriptTexts: allTranscripts.map((transcript) => transcript.text),
     };

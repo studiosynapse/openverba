@@ -86,8 +86,15 @@ export function useCopyOperations({
 
     const header = `# Transcript of the Meeting: ${meeting.id} - ${meetingTitle ?? meeting.title}\n\n`;
     const date = `## Date: ${new Date(meeting.created_at).toLocaleDateString()}\n\n`;
+    // Round 17: include the resolved speaker label when present.
+    const speakerPrefix = (speaker?: string): string => {
+      if (!speaker) return '';
+      const m = /^speaker_(\d+)$/.exec(speaker);
+      const label = m ? `Speaker ${parseInt(m[1], 10) + 1}` : speaker;
+      return `${label}: `;
+    };
     const fullTranscript = allTranscripts
-      .map(t => `${formatTime(t.audio_start_time, t.timestamp)} ${t.text}  `)
+      .map(t => `${formatTime(t.audio_start_time, t.timestamp)} ${speakerPrefix(t.speaker)}${t.text}  `)
       .join('\n');
 
     await navigator.clipboard.writeText(header + date + fullTranscript);

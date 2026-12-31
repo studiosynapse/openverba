@@ -6,8 +6,10 @@ import { listen } from '@tauri-apps/api/event';
 import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding';
 import { resolveOnboardingSummaryModelStatus } from '@/lib/onboarding-summary-model';
 import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
+import { DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL } from '@/constants/modelDefaults';
 
 const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
+export type OnboardingTranscriptionEngine = 'parakeet' | 'whisper' | 'cohere' | 'tinyasr';
 
 interface OnboardingStatus {
   version: string;
@@ -47,6 +49,9 @@ interface OnboardingContextType {
   recommendedSummaryModel: string;
   databaseExists: boolean;
   isBackgroundDownloading: boolean;
+  // Round 5: engine choice made BEFORE downloads + optional summary skip.
+  selectedTranscriptionEngine: OnboardingTranscriptionEngine;
+  skipSummaryDownload: boolean;
   // Permissions
   permissions: OnboardingPermissions;
   permissionsSkipped: boolean;
@@ -58,6 +63,8 @@ interface OnboardingContextType {
   setParakeetDownloaded: (value: boolean) => void;
   setSummaryModelDownloaded: (value: boolean) => void;
   setSelectedSummaryModel: (value: string) => void;
+  setSelectedTranscriptionEngine: (value: OnboardingTranscriptionEngine) => void;
+  setSkipSummaryDownload: (value: boolean) => void;
   setDatabaseExists: (value: boolean) => void;
   setPermissionStatus: (permission: keyof OnboardingPermissions, status: PermissionStatus) => void;
   setPermissionsSkipped: (skipped: boolean) => void;
@@ -97,6 +104,28 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const [recommendedSummaryModel, setRecommendedSummaryModel] = useState<string>('');
   const [databaseExists, setDatabaseExists] = useState(false);
   const [isBackgroundDownloading, setIsBackgroundDownloading] = useState(false);
+  // Round 5 onboarding choices (persisted in localStorage like other UI prefs;
+  // the effective transcript config is saved to the DB at completion).
+  const [selectedTranscriptionEngine, setSelectedTranscriptionEngineState] =
+    useState<OnboardingTranscriptionEngine>(() => {
+      try {
+        const saved = localStorage.getItem('onboardingTranscriptionEngine');
+        // Round 23: Whisper non e' piu' una scelta di onboarding (resta nel menu
+        // come opzione avanzata); un vecchio valore salvato ricade su Parakeet.
+        return saved === 'cohere' || saved === 'tinyasr' ? saved : 'parakeet';
+      } catch { return 'parakeet'; }
+    });
+  const [skipSummaryDownload, setSkipSummaryDownloadState] = useState<boolean>(() => {
+    try { return localStorage.getItem('onboardingSkipSummary') === 'true'; } catch { return false; }
+  });
+  const setSelectedTranscriptionEngine = useCallback((value: OnboardingTranscriptionEngine) => {
+    setSelectedTranscriptionEngineState(value);
+    try { localStorage.setItem('onboardingTranscriptionEngine', value); } catch { /* ignore */ }
+  }, []);
+  const setSkipSummaryDownload = useCallback((value: boolean) => {
+    setSkipSummaryDownloadState(value);
+    try { localStorage.setItem('onboardingSkipSummary', String(value)); } catch { /* ignore */ }
+  }, []);
 
   // Permissions state
   const [permissions, setPermissions] = useState<OnboardingPermissions>({
@@ -490,8 +519,33 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         refresh: true,
       });
       setSummaryModelDownloaded(selectedModelReady);
-      if (!selectedModelReady) {
+      // Round 5: user may defer the summary model download (skip in overview).
+      if (!selectedModelReady && !skipSummaryDownload) {
         requestSummaryModelDownload(modelToSave);
+      }
+
+      // Persist the transcription engine chosen in onboarding so Import /
+      // Retranscribe / live defaults match the user's explicit choice.
+      try {
+        await invoke('api_save_transcript_config', {
+          provider: selectedTranscriptionEngine === 'whisper'
+            ? 'localWhisper'
+            : selectedTranscriptionEngine === 'cohere'
+            ? 'cohere'
+            : selectedTranscriptionEngine === 'tinyasr'
+            ? 'tinyasr'
+            : 'parakeet',
+          model: selectedTranscriptionEngine === 'whisper'
+            ? DEFAULT_WHISPER_MODEL
+            : selectedTranscriptionEngine === 'cohere'
+            ? 'cohere-transcribe-2-nano-int8'
+            : selectedTranscriptionEngine === 'tinyasr'
+            ? 'tinyasr-it-int8'
+            : DEFAULT_PARAKEET_MODEL,
+          apiKey: null,
+        });
+      } catch (configError) {
+        console.warn('[OnboardingContext] Failed to persist transcription engine choice:', configError);
       }
 
       // Onboarding always uses builtin-ai with selected model
@@ -622,6 +676,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         recommendedSummaryModel,
         databaseExists,
         isBackgroundDownloading,
+        selectedTranscriptionEngine,
+        skipSummaryDownload,
         permissions,
         permissionsSkipped,
         goToStep,
@@ -630,6 +686,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         setParakeetDownloaded,
         setSummaryModelDownloaded,
         setSelectedSummaryModel,
+        setSelectedTranscriptionEngine,
+        setSkipSummaryDownload,
         setDatabaseExists,
         setPermissionStatus,
         setPermissionsSkipped,
