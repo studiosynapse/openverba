@@ -41,13 +41,15 @@ pub const TINYASR_MODELS: [TinyAsrModelSpec; 2] = [
         display_name: "TinyASR Zipformer IT (INT8)",
         lang: "it",
         archive_url: IT_ARCHIVE_URL,
-        archive_sha256: "699ccca45c8b22e4501bd5612f1d86e8c35fa7f3a72f584ae6c43fc1e1ac3dd7",
-        archive_size: 55_031_256,
+        // Re-pinned 2027-01-01: k2-fsa re-uploaded the same-named archive
+        // (decoder/joiner/tokens unchanged; encoder.int8.onnx +3 bytes).
+        archive_sha256: "6fca5b1f25ec0c435dae602e58cc4bd4bac461087ca565eabab0d805adf9e70c",
+        archive_size: 55_031_735,
         files: [
             (
                 "encoder.int8.onnx",
-                "9c33aadfc0471b13d0b5f2481b613ed9a453cf05ed748b64040b46e12a6cea3d",
-                63_834_395,
+                "19991bfd1b2d1c1a522977a11d371e97b691852016716f18725563ad8bc5da5d",
+                63_834_398,
             ),
             ("decoder.int8.onnx", SHARED_DECODER_SHA, 2_132_870),
             (
@@ -64,13 +66,14 @@ pub const TINYASR_MODELS: [TinyAsrModelSpec; 2] = [
         display_name: "TinyASR Zipformer EN (INT8)",
         lang: "en",
         archive_url: EN_ARCHIVE_URL,
-        archive_sha256: "f14caa607a675f2e90251b2416630333e4fa08b2b2ce46093ddc4cdbee1ccdf1",
-        archive_size: 54_934_442,
+        // Re-pinned 2027-01-01: same upstream re-upload (see IT model above).
+        archive_sha256: "b7c21c751167aa720904cf85a12addfc7ee5b0e4b8a0daffe07f636ccc5b65f9",
+        archive_size: 54_934_673,
         files: [
             (
                 "encoder.int8.onnx",
-                "b946b825b0f9d5df78d87ce4ffb67707638c268f7ab1934c7f5d8a56d57e6025",
-                63_834_395,
+                "9c82d8d9d8cf6fc7377df6254888208f66ffef330815109b9692cfe762f6be99",
+                63_834_398,
             ),
             ("decoder.int8.onnx", SHARED_DECODER_SHA, 2_132_870),
             (
@@ -250,7 +253,7 @@ mod tests {
             }
             // Encoder sizes equal across IT/EN; decoder+joiner+tokens sum is shared.
             let total: u64 = spec.files.iter().map(|f| f.2).sum();
-            assert_eq!(total, 68_704_663);
+            assert_eq!(total, 68_704_666);
         }
         assert_eq!(find_spec("tinyasr-it-int8").unwrap().lang, "it");
         assert_eq!(find_spec("tinyasr-en-int8").unwrap().lang, "en");
