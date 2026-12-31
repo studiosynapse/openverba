@@ -27,6 +27,8 @@ export interface VirtualizedTranscriptViewProps {
     showConfidence?: boolean;
     /** Completely disable auto-scroll behavior (for meeting details page) */
     disableAutoScroll?: boolean;
+    /** Recording in "Record & transcribe later" mode: audio only, no live transcription */
+    deferredRecording?: boolean;
 
     // Pagination props (infinite scroll)
     hasMore?: boolean;
@@ -135,6 +137,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     enableStreaming = false,
     showConfidence = true,
     disableAutoScroll = false,
+    deferredRecording = false,
     hasMore = false,
     isLoadingMore = false,
     totalCount = 0,
@@ -260,17 +263,31 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                     className="text-center text-gray-500 mt-8"
                 >
                     {isRecording ? (
-                        <>
-                            <div className="flex items-center justify-center mb-3">
-                                <div className={`w-3 h-3 rounded-full ${isPaused ? 'bg-orange-500' : 'bg-blue-500 animate-pulse'}`}></div>
-                            </div>
-                            <p className="text-sm text-gray-600">
-                                {isPaused ? 'Recording paused' : 'Listening for speech...'}
-                            </p>
-                            <p className="text-xs mt-1 text-gray-400">
-                                {isPaused ? 'Click resume to continue recording' : 'Speak to see live transcription'}
-                            </p>
-                        </>
+                        deferredRecording ? (
+                            <>
+                                <div className="flex items-center justify-center mb-3">
+                                    <div className={`w-3 h-3 rounded-full ${isPaused ? 'bg-orange-500' : 'bg-red-500 animate-pulse'}`}></div>
+                                </div>
+                                <p className="text-sm text-gray-600">
+                                    {isPaused ? 'Recording paused' : 'Recording audio...'}
+                                </p>
+                                <p className="text-xs mt-1 text-gray-400">
+                                    {isPaused ? 'Click resume to continue recording' : 'Live transcription is off — transcribe after you stop'}
+                                </p>
+                            </>
+                        ) : (
+                            <>
+                                <div className="flex items-center justify-center mb-3">
+                                    <div className={`w-3 h-3 rounded-full ${isPaused ? 'bg-orange-500' : 'bg-blue-500 animate-pulse'}`}></div>
+                                </div>
+                                <p className="text-sm text-gray-600">
+                                    {isPaused ? 'Recording paused' : 'Listening for speech...'}
+                                </p>
+                                <p className="text-xs mt-1 text-gray-400">
+                                    {isPaused ? 'Click resume to continue recording' : 'Speak to see live transcription'}
+                                </p>
+                            </>
+                        )
                     ) : (
                         <>
                             <p className="text-lg font-semibold">Welcome to OpenVerba!</p>

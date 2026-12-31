@@ -5,6 +5,11 @@ import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
 import { recordingService } from '@/services/recordingService';
+import {
+  clearActiveRecordingMode,
+  getRecordingModePreference,
+  setActiveRecordingMode,
+} from '@/lib/recording-mode';
 import Analytics from '@/lib/analytics';
 import { showRecordingNotification } from '@/lib/recordingNotification';
 import {
@@ -122,32 +127,38 @@ export function useRecordingStart(
       return;
     }
     isStartingRef.current = true;
+    // 'deferred' records audio only: no model check, no live transcription.
+    const mode = getRecordingModePreference();
     try {
-      console.log('handleRecordingStart called - checking selected transcription model status');
+      console.log(`handleRecordingStart called - mode=${mode}`);
 
-      // Check the selected transcription model before starting.
-      const modelReady = await checkModelReady();
-      if (!modelReady) {
-        const isDownloading = await checkIfModelDownloading();
-        if (isDownloading) {
-          toast.info('Model download in progress', {
-            description: 'Please wait for the transcription model to finish downloading before recording.',
-            duration: 5000,
-          });
-          Analytics.trackButtonClick('start_recording_blocked_downloading', 'home_page');
-        } else {
-          toast.error('Transcription model not ready', {
-            description: 'Please download a transcription model before recording.',
-            duration: 5000,
-          });
-          showModal?.('modelSelector', 'Transcription model setup required');
-          Analytics.trackButtonClick('start_recording_blocked_missing', 'home_page');
+      if (mode === 'live') {
+        // Check the selected transcription model before starting.
+        const modelReady = await checkModelReady();
+        if (!modelReady) {
+          const isDownloading = await checkIfModelDownloading();
+          if (isDownloading) {
+            toast.info('Model download in progress', {
+              description: 'Please wait for the transcription model to finish downloading before recording.',
+              duration: 5000,
+            });
+            Analytics.trackButtonClick('start_recording_blocked_downloading', 'home_page');
+          } else {
+            toast.error('Transcription model not ready', {
+              description: 'Please download a transcription model before recording.',
+              duration: 5000,
+            });
+            showModal?.('modelSelector', 'Transcription model setup required');
+            Analytics.trackButtonClick('start_recording_blocked_missing', 'home_page');
+          }
+          setStatus(RecordingStatus.IDLE);
+          return;
         }
-        setStatus(RecordingStatus.IDLE);
-        return;
-      }
 
-      console.log('Selected transcription model ready - setting up meeting title and state');
+        console.log('Selected transcription model ready - setting up meeting title and state');
+      } else {
+        console.log('Record & transcribe later - skipping transcription model check');
+      }
 
       const randomTitle = generateMeetingTitle();
       setMeetingTitle(randomTitle);
@@ -160,8 +171,10 @@ export function useRecordingStart(
       await recordingService.startRecordingWithDevices(
         selectedDevices?.micDevice || null,
         selectedDevices?.systemDevice || null,
-        randomTitle
+        randomTitle,
+        mode
       );
+      setActiveRecordingMode(mode);
       console.log('Backend recording started successfully');
 
       // Update state after successful backend start
@@ -188,6 +201,9 @@ export function useRecordingStart(
         Analytics.trackButtonClick('start_recording_error', 'home_page');
         return;
       }
+
+      // This attempt did not start a recording: do not leave an active mode behind.
+      clearActiveRecordingMode();
 
       const isRuntimeError = isTranscriptionRuntimeStartError(error);
       if (errorMsg.includes('Recording start timed out')) {
@@ -217,27 +233,33 @@ export function useRecordingStart(
           setIsAutoStarting(true);
           sessionStorage.removeItem('autoStartRecording'); // Clear the flag
 
-          // Check the selected transcription model before starting.
-          const modelReady = await checkModelReady();
-          if (!modelReady) {
-            const isDownloading = await checkIfModelDownloading();
-            if (isDownloading) {
-              toast.info('Model download in progress', {
-                description: 'Please wait for the transcription model to finish downloading before recording.',
-                duration: 5000,
-              });
-              Analytics.trackButtonClick('start_recording_blocked_downloading', 'sidebar_auto');
-            } else {
-              toast.error('Transcription model not ready', {
-                description: 'Please download a transcription model before recording.',
-                duration: 5000,
-              });
-              showModal?.('modelSelector', 'Transcription model setup required');
-              Analytics.trackButtonClick('start_recording_blocked_missing', 'sidebar_auto');
+          // 'deferred' records audio only: no model check, no live transcription.
+          const mode = getRecordingModePreference();
+          if (mode === 'live') {
+            // Check the selected transcription model before starting.
+            const modelReady = await checkModelReady();
+            if (!modelReady) {
+              const isDownloading = await checkIfModelDownloading();
+              if (isDownloading) {
+                toast.info('Model download in progress', {
+                  description: 'Please wait for the transcription model to finish downloading before recording.',
+                  duration: 5000,
+                });
+                Analytics.trackButtonClick('start_recording_blocked_downloading', 'sidebar_auto');
+              } else {
+                toast.error('Transcription model not ready', {
+                  description: 'Please download a transcription model before recording.',
+                  duration: 5000,
+                });
+                showModal?.('modelSelector', 'Transcription model setup required');
+                Analytics.trackButtonClick('start_recording_blocked_missing', 'sidebar_auto');
+              }
+              setStatus(RecordingStatus.IDLE);
+              setIsAutoStarting(false);
+              return;
             }
-            setStatus(RecordingStatus.IDLE);
-            setIsAutoStarting(false);
-            return;
+          } else {
+            console.log('Auto-start in Record & transcribe later mode - skipping transcription model check');
           }
 
           // Start the actual backend recording
@@ -252,8 +274,10 @@ export function useRecordingStart(
             const result = await recordingService.startRecordingWithDevices(
               selectedDevices?.micDevice || null,
               selectedDevices?.systemDevice || null,
-              generatedMeetingTitle
+              generatedMeetingTitle,
+              mode
             );
+            setActiveRecordingMode(mode);
             console.log('Auto-start backend recording result:', result);
 
             // Update UI state after successful backend start
@@ -273,6 +297,8 @@ export function useRecordingStart(
               // Benign race — another start won and is live; skip ERROR/alert.
               setStatus(RecordingStatus.RECORDING);
             } else {
+              // This attempt did not start a recording: do not leave an active mode behind.
+              clearActiveRecordingMode();
               const isRuntimeError = isTranscriptionRuntimeStartError(error);
               setStatus(RecordingStatus.ERROR, isRuntimeError
                 ? TRANSCRIPTION_RUNTIME_USER_MESSAGE
@@ -313,30 +339,36 @@ export function useRecordingStart(
         return;
       }
 
-      console.log('Direct start from sidebar - checking selected transcription model status');
+      console.log('Direct start from sidebar - checking selected transcription mode');
       setIsAutoStarting(true);
 
-      // Check the selected transcription model before starting.
-      const modelReady = await checkModelReady();
-      if (!modelReady) {
-        const isDownloading = await checkIfModelDownloading();
-        if (isDownloading) {
-          toast.info('Model download in progress', {
-            description: 'Please wait for the transcription model to finish downloading before recording.',
-            duration: 5000,
-          });
-          Analytics.trackButtonClick('start_recording_blocked_downloading', 'sidebar_direct');
-        } else {
-          toast.error('Transcription model not ready', {
-            description: 'Please download a transcription model before recording.',
-            duration: 5000,
-          });
-          showModal?.('modelSelector', 'Transcription model setup required');
-          Analytics.trackButtonClick('start_recording_blocked_missing', 'sidebar_direct');
+      // 'deferred' records audio only: no model check, no live transcription.
+      const mode = getRecordingModePreference();
+      if (mode === 'live') {
+        // Check the selected transcription model before starting.
+        const modelReady = await checkModelReady();
+        if (!modelReady) {
+          const isDownloading = await checkIfModelDownloading();
+          if (isDownloading) {
+            toast.info('Model download in progress', {
+              description: 'Please wait for the transcription model to finish downloading before recording.',
+              duration: 5000,
+            });
+            Analytics.trackButtonClick('start_recording_blocked_downloading', 'sidebar_direct');
+          } else {
+            toast.error('Transcription model not ready', {
+              description: 'Please download a transcription model before recording.',
+              duration: 5000,
+            });
+            showModal?.('modelSelector', 'Transcription model setup required');
+            Analytics.trackButtonClick('start_recording_blocked_missing', 'sidebar_direct');
+          }
+          setStatus(RecordingStatus.IDLE);
+          setIsAutoStarting(false);
+          return;
         }
-        setStatus(RecordingStatus.IDLE);
-        setIsAutoStarting(false);
-        return;
+      } else {
+        console.log('Direct start in Record & transcribe later mode - skipping transcription model check');
       }
 
       try {
@@ -350,8 +382,10 @@ export function useRecordingStart(
         const result = await recordingService.startRecordingWithDevices(
           selectedDevices?.micDevice || null,
           selectedDevices?.systemDevice || null,
-          generatedMeetingTitle
+          generatedMeetingTitle,
+          mode
         );
+        setActiveRecordingMode(mode);
         console.log('Backend recording result:', result);
 
         // Update UI state after successful backend start
@@ -371,6 +405,8 @@ export function useRecordingStart(
           // Benign race — another start won and is live; skip ERROR/alert.
           setStatus(RecordingStatus.RECORDING);
         } else {
+          // This attempt did not start a recording: do not leave an active mode behind.
+          clearActiveRecordingMode();
           const isRuntimeError = isTranscriptionRuntimeStartError(error);
           setStatus(RecordingStatus.ERROR, isRuntimeError
             ? TRANSCRIPTION_RUNTIME_USER_MESSAGE

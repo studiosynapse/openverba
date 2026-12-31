@@ -9,6 +9,10 @@ import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
 import {
+  clearActiveRecordingMode,
+  getActiveRecordingMode,
+} from '@/lib/recording-mode';
+import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
 } from '@/lib/summary-language-preferences';
@@ -129,6 +133,9 @@ export function useRecordingStop(
     }
     stopInProgressRef.current = true;
 
+    // 'deferred' = "Record & transcribe later": audio only, no live transcripts.
+    const isDeferredRecording = getActiveRecordingMode() === 'deferred';
+
     // Set status to STOPPING immediately
     setStatus(RecordingStatus.STOPPING);
     setIsRecording(false);
@@ -145,90 +152,98 @@ export function useRecordingStop(
       // This function only handles post-stop processing (transcription wait, API call, navigation)
       console.log('Recording already stopped by RecordingControls, processing transcription...');
 
-      // Wait for transcription to complete
-      setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Waiting for transcription...');
-      console.log('Waiting for transcription to complete...');
-
-      const MAX_WAIT_TIME = 60000; // 60 seconds maximum wait (increased for longer processing)
-      const POLL_INTERVAL = 500; // Check every 500ms
-      let elapsedTime = 0;
       let transcriptionComplete = false;
 
-      // Listen for transcription-complete event
-      const unlistenComplete = await listen('transcription-complete', () => {
-        console.log('Received transcription-complete event');
+      if (isDeferredRecording) {
+        // "Record & transcribe later": no live transcription worker ran, so there
+        // is nothing to wait for or flush. Saving proceeds with 0 transcripts.
+        console.log('Deferred recording - skipping transcription wait and buffer flush');
         transcriptionComplete = true;
-      });
-
-      // Poll for transcription status
-      while (elapsedTime < MAX_WAIT_TIME && !transcriptionComplete) {
-        try {
-          const status = await transcriptService.getTranscriptionStatus();
-          console.log('Transcription status:', status);
-
-          // Check if transcription is complete
-          if (!status.is_processing && status.chunks_in_queue === 0) {
-            console.log('Transcription complete - no active processing and no chunks in queue');
-            transcriptionComplete = true;
-            break;
-          }
-
-          // If no activity for more than 8 seconds and no chunks in queue, consider it done (increased from 5s to 8s)
-          if (status.last_activity_ms > 8000 && status.chunks_in_queue === 0) {
-            console.log('Transcription likely complete - no recent activity and empty queue');
-            transcriptionComplete = true;
-            break;
-          }
-
-          // Update user with current status
-          if (status.chunks_in_queue > 0) {
-            console.log(`Processing ${status.chunks_in_queue} remaining audio chunks...`);
-            setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, `Processing ${status.chunks_in_queue} remaining chunks...`);
-          }
-
-          // Wait before next check
-          await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL));
-          elapsedTime += POLL_INTERVAL;
-        } catch (error) {
-          console.error('Error checking transcription status:', error);
-          break;
-        }
-      }
-
-      // Clean up listener
-      console.log('🧹 CLEANUP: Cleaning up transcription-complete listener');
-      unlistenComplete();
-
-      if (!transcriptionComplete && elapsedTime >= MAX_WAIT_TIME) {
-        console.warn('⏰ Transcription wait timeout reached after', elapsedTime, 'ms');
       } else {
-        console.log('✅ Transcription completed after', elapsedTime, 'ms');
-        // Wait longer for any late transcript segments (increased from 1s to 4s)
-        console.log('⏳ Waiting for late transcript segments...');
-        await new Promise(resolve => setTimeout(resolve, 4000));
+        // Wait for transcription to complete
+        setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Waiting for transcription...');
+        console.log('Waiting for transcription to complete...');
+
+        const MAX_WAIT_TIME = 60000; // 60 seconds maximum wait (increased for longer processing)
+        const POLL_INTERVAL = 500; // Check every 500ms
+        let elapsedTime = 0;
+
+        // Listen for transcription-complete event
+        const unlistenComplete = await listen('transcription-complete', () => {
+          console.log('Received transcription-complete event');
+          transcriptionComplete = true;
+        });
+
+        // Poll for transcription status
+        while (elapsedTime < MAX_WAIT_TIME && !transcriptionComplete) {
+          try {
+            const status = await transcriptService.getTranscriptionStatus();
+            console.log('Transcription status:', status);
+
+            // Check if transcription is complete
+            if (!status.is_processing && status.chunks_in_queue === 0) {
+              console.log('Transcription complete - no active processing and no chunks in queue');
+              transcriptionComplete = true;
+              break;
+            }
+
+            // If no activity for more than 8 seconds and no chunks in queue, consider it done (increased from 5s to 8s)
+            if (status.last_activity_ms > 8000 && status.chunks_in_queue === 0) {
+              console.log('Transcription likely complete - no recent activity and empty queue');
+              transcriptionComplete = true;
+              break;
+            }
+
+            // Update user with current status
+            if (status.chunks_in_queue > 0) {
+              console.log(`Processing ${status.chunks_in_queue} remaining audio chunks...`);
+              setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, `Processing ${status.chunks_in_queue} remaining chunks...`);
+            }
+
+            // Wait before next check
+            await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL));
+            elapsedTime += POLL_INTERVAL;
+          } catch (error) {
+            console.error('Error checking transcription status:', error);
+            break;
+          }
+        }
+
+        // Clean up listener
+        console.log('🧹 CLEANUP: Cleaning up transcription-complete listener');
+        unlistenComplete();
+
+        if (!transcriptionComplete && elapsedTime >= MAX_WAIT_TIME) {
+          console.warn('⏰ Transcription wait timeout reached after', elapsedTime, 'ms');
+        } else {
+          console.log('✅ Transcription completed after', elapsedTime, 'ms');
+          // Wait longer for any late transcript segments (increased from 1s to 4s)
+          console.log('⏳ Waiting for late transcript segments...');
+          await new Promise(resolve => setTimeout(resolve, 4000));
+        }
+
+        // Final buffer flush: process ALL remaining transcripts regardless of timing
+        const flushStartTime = Date.now();
+        console.log('🔄 Final buffer flush: forcing processing of any remaining transcripts...', {
+          flush_started_at: new Date(flushStartTime).toISOString(),
+          time_since_stop: flushStartTime - stopStartTime,
+          current_transcript_count: transcriptsRef.current.length
+        });
+        setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Flushing transcript buffer...');
+        flushBuffer();
+        const flushEndTime = Date.now();
+        console.log('✅ Final buffer flush completed', {
+          flush_duration: flushEndTime - flushStartTime,
+          total_time_since_stop: flushEndTime - stopStartTime,
+          final_transcript_count: transcriptsRef.current.length
+        });
+
+        // NOTE: Status remains PROCESSING_TRANSCRIPTS until we start saving
+
+        // Wait a bit more to ensure all transcript state updates have been processed
+        console.log('Waiting for transcript state updates to complete...');
+        await new Promise(resolve => setTimeout(resolve, 500));
       }
-
-      // Final buffer flush: process ALL remaining transcripts regardless of timing
-      const flushStartTime = Date.now();
-      console.log('🔄 Final buffer flush: forcing processing of any remaining transcripts...', {
-        flush_started_at: new Date(flushStartTime).toISOString(),
-        time_since_stop: flushStartTime - stopStartTime,
-        current_transcript_count: transcriptsRef.current.length
-      });
-      setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Flushing transcript buffer...');
-      flushBuffer();
-      const flushEndTime = Date.now();
-      console.log('✅ Final buffer flush completed', {
-        flush_duration: flushEndTime - flushStartTime,
-        total_time_since_stop: flushEndTime - stopStartTime,
-        final_transcript_count: transcriptsRef.current.length
-      });
-
-      // NOTE: Status remains PROCESSING_TRANSCRIPTS until we start saving
-
-      // Wait a bit more to ensure all transcript state updates have been processed
-      console.log('Waiting for transcript state updates to complete...');
-      await new Promise(resolve => setTimeout(resolve, 500));
 
       // Save to SQLite
       // NOTE: enabled to save COMPLETE transcripts after frontend receives all updates
@@ -237,8 +252,9 @@ export function useRecordingStop(
 
         setStatus(RecordingStatus.SAVING, 'Saving meeting to database...');
 
-        // Get fresh transcript state (ALL transcripts including late ones)
-        const freshTranscripts = [...transcriptsRef.current];
+        // Get fresh transcript state (ALL transcripts including late ones).
+        // Deferred recordings have no live transcript: save the meeting with none.
+        const freshTranscripts = isDeferredRecording ? [] : [...transcriptsRef.current];
 
         // Get folder_path and meeting_name from recording-stopped event
         const folderPath = sessionStorage.getItem('last_recording_folder_path');
@@ -275,7 +291,7 @@ export function useRecordingStop(
             });
           }
 
-          if (shouldDetectSummaryLanguage) {
+          if (shouldDetectSummaryLanguage && freshTranscripts.length > 0) {
             try {
               await detectAndCacheSummaryLanguage(
                 meetingId,
@@ -323,17 +339,26 @@ export function useRecordingStop(
           setStatus(RecordingStatus.COMPLETED);
 
           // Show success toast with navigation option
-          toast.success('Recording saved successfully!', {
-            description: `${freshTranscripts.length} transcript segments saved.`,
-            action: {
-              label: 'View Meeting',
-              onClick: () => {
-                router.push(`/meeting-details?id=${meetingId}`);
-                Analytics.trackButtonClick('view_meeting_from_toast', 'recording_complete');
-              }
-            },
-            duration: 10000,
-          });
+          const viewMeetingAction = {
+            label: 'View Meeting',
+            onClick: () => {
+              router.push(`/meeting-details?id=${meetingId}`);
+              Analytics.trackButtonClick('view_meeting_from_toast', 'recording_complete');
+            }
+          };
+          if (isDeferredRecording) {
+            toast.success('Recording saved', {
+              description: 'Transcribe it whenever you are ready from the meeting page.',
+              action: viewMeetingAction,
+              duration: 10000,
+            });
+          } else {
+            toast.success('Recording saved successfully!', {
+              description: `${freshTranscripts.length} transcript segments saved.`,
+              action: viewMeetingAction,
+              duration: 10000,
+            });
+          }
 
           // Auto-navigate after a short delay with source parameter
           setTimeout(() => {
@@ -419,6 +444,8 @@ export function useRecordingStop(
     } finally {
       // Always reset the guard flag when done
       stopInProgressRef.current = false;
+      // The recording session is over (manual stop, tray or error): drop its mode flag.
+      clearActiveRecordingMode();
     }
   }, [
     setIsRecording,

@@ -9,6 +9,14 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { StatusOverlays } from '@/app/_components/StatusOverlays';
 import Analytics from '@/lib/analytics';
+import {
+  RECORDING_MODE_HELPERS,
+  RECORDING_MODE_LABELS,
+  getActiveRecordingMode,
+  getRecordingModePreference,
+  setRecordingModePreference,
+  type RecordingMode,
+} from '@/lib/recording-mode';
 import { SettingsModals } from './_components/SettingsModal';
 import { TranscriptPanel } from './_components/TranscriptPanel';
 import { useModalState } from '@/hooks/useModalState';
@@ -26,6 +34,8 @@ export default function Home() {
   const [isRecording, setIsRecordingState] = useState(false);
   const [barHeights, setBarHeights] = useState(['58%', '76%', '58%']);
   const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
+  // Transcription mode for the NEXT recording ('live' | 'deferred'), persisted in localStorage.
+  const [recordingMode, setRecordingMode] = useState<RecordingMode>('live');
 
   // Use contexts for state management
   const { meetingTitle } = useTranscripts();
@@ -65,6 +75,20 @@ export default function Home() {
     // Track page view
     Analytics.trackPageView('home');
   }, []);
+
+  // Load the persisted recording transcription mode after mount (localStorage is client-only).
+  useEffect(() => {
+    setRecordingMode(getRecordingModePreference());
+  }, []);
+
+  const handleRecordingModeChange = (mode: RecordingMode) => {
+    setRecordingMode(mode);
+    setRecordingModePreference(mode);
+  };
+
+  // Mode of the recording in progress (sessionStorage). Recomputed on every render;
+  // startRecording sets it before flipping isRecording, so the indicator is in sync.
+  const activeRecordingMode = recordingState.isRecording ? getActiveRecordingMode() : null;
 
   // Startup recovery check
   useEffect(() => {
@@ -211,6 +235,7 @@ export default function Home() {
           isProcessingStop={isProcessingStop}
           isStopping={isStopping}
           showModal={showModal}
+          isDeferredRecording={recordingState.isRecording && activeRecordingMode === 'deferred'}
         />
 
         {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}
@@ -224,7 +249,40 @@ export default function Home() {
                   marginLeft: sidebarCollapsed ? '4rem' : '16rem'
                 }}
               >
-                <div className="w-2/3 max-w-[750px] flex justify-center">
+                <div className="w-2/3 max-w-[750px] flex flex-col items-center gap-2">
+                  {/* Mode selector: only while not recording. */}
+                  {!recordingState.isRecording && (
+                    <div className="flex flex-col items-center gap-1 w-full">
+                      <div
+                        role="radiogroup"
+                        aria-label="Recording transcription mode"
+                        className="flex flex-wrap justify-center gap-1 bg-white rounded-full shadow-md p-1"
+                      >
+                        {(['live', 'deferred'] as const).map((mode) => {
+                          const selected = recordingMode === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              onClick={() => handleRecordingModeChange(mode)}
+                              className={`px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${selected
+                                ? 'bg-gray-900 text-white'
+                                : 'text-gray-600 hover:bg-gray-100'
+                                }`}
+                            >
+                              {RECORDING_MODE_LABELS[mode]}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-xs text-gray-500 text-center px-2">
+                        {RECORDING_MODE_HELPERS[recordingMode]}
+                      </p>
+                    </div>
+                  )}
+
                   <div className="bg-white rounded-full shadow-lg flex items-center">
                     <RecordingControls
                       isRecording={recordingState.isRecording}
@@ -242,6 +300,13 @@ export default function Home() {
                       meetingName={meetingTitle}
                     />
                   </div>
+
+                  {/* Deferred recording indicator */}
+                  {recordingState.isRecording && activeRecordingMode === 'deferred' && (
+                    <p className="text-xs text-gray-700 text-center bg-white/95 rounded-full shadow px-4 py-1.5">
+                      Recording without live transcription — audio is saved, you can transcribe it when you stop.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
